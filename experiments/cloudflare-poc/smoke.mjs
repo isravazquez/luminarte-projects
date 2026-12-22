@@ -12,11 +12,13 @@ async function read(path, worker, status = 200) {
     assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow, noarchive");
   }
   console.log(`${path} ${status} · ${worker ? "Worker" : "estático"}`);
-  return response.text();
+  const body = await response.text();
+  assert.doesNotMatch(body, /PRIVADO-1B|privado-1b\.svg/);
+  return body;
 }
 
 const runtime = JSON.parse(await read("/api/health", true));
-assert.deepEqual(runtime, { runtime: "Cloudflare-Workers", assetsBinding: true, localFixtures: true });
+assert.deepEqual(runtime, { runtime: "Cloudflare-Workers", assetsBinding: true, database: true });
 assert.equal((await read("/probe.txt", false)).trim(), "luminarte-static-asset");
 // Astro dev aún renderiza la ruta prerenderizada; el build debe evitar el Worker.
 const home = await read("/", mode === "dev");
@@ -48,5 +50,8 @@ for (const [slug, model, images, videos] of [
   assert.equal(html.match(/<img\b/g)?.length ?? 0, images);
 }
 await read("/preview/missing", true, 404);
+await read("/preview/solo-borrador", true, 404);
+await read("/preview/solo-borrador?state=published", true, 404);
+assert.match(await read("/preview/completo?state=draft&revisionId=completo-draft", true), /Propuesta LU · completo/);
 await read("/preview/error", true, 502);
 console.log(`OK · ${mode}`);

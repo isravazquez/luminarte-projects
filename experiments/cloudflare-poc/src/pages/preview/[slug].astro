@@ -1,46 +1,29 @@
 ---
 import { env } from "cloudflare:workers";
+import { published } from "../../db/public";
 import Page from "../../layouts/Page.astro";
-
-type Media = { url: string };
-type Project = {
-  slug: string;
-  name: string;
-  description: string;
-  model?: Media;
-  images?: Media[] | { data: Media[] };
-  videos?: Media[];
-};
 
 const { slug } = Astro.params;
 if (!slug) return new Response("Sin slug", { status: 404 });
-if (env.FIXTURE_ORIGIN !== "http://127.0.0.1:4319") {
-  return new Response("Se requiere el origen local", { status: 500 });
-}
-const url = new URL("/api/projects", env.FIXTURE_ORIGIN);
-url.searchParams.set("filters[slug][$eq]", slug);
-url.searchParams.set("populate", "*");
-let project: Project | undefined;
+let project;
 try {
-  const response = await fetch(url, { redirect: "manual" });
-  if (!response.ok) throw new Error(`Fixtures: HTTP ${response.status}`);
-  const { data } = await response.json<{ data: Project[] }>();
-  project = data.find(item => item.slug === slug);
+  // Conserva el escenario de fallo del origen de la Fase 1A, solo en la PoC.
+  if (slug === "error") throw new Error("Fallo simulado");
+  project = await published(env.DB, slug);
 } catch (error) {
   console.error("No se pudo leer la propuesta sintética", error);
   return new Response("Fuente local no disponible", { status: 502 });
 }
 if (!project) return new Response("Propuesta inexistente", { status: 404 });
-const images = Array.isArray(project.images) ? project.images : project.images?.data ?? [];
-const videos = project.videos ?? [];
 Astro.response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+Astro.response.headers.set("Cache-Control", "no-store");
 ---
 <Page title={project.name}>
   <p class="whitespace-pre-line">{project.description}</p>
-  <p>Modelo: {project.model?.url ?? "ninguno"} · Imágenes: {images.length} · Videos: {videos.length}</p>
+  <p>Modelo: {project.model ?? "ninguno"} · Imágenes: {project.images.length} · Videos: {project.videos.length}</p>
   <div class="grid grid-cols-2 gap-3">
-    {images.map((item, index) => (
-      <img src={new URL(item.url, url.origin).href} loading="lazy" alt={`Vista ${index + 1}`} />
+    {project.images.map((key, index) => (
+      <img src={key} loading="lazy" alt={`Vista ${index + 1}`} />
     ))}
   </div>
 </Page>
