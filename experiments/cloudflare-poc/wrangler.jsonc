@@ -4,6 +4,10 @@
   "main": "./src/worker.ts",
   "compatibility_date": "2026-12-10",
   "compatibility_flags": ["nodejs_compat"],
+  "r2_buckets": [
+    { "binding": "MEDIA_PRIVATE", "bucket_name": "luminarte-poc-drafts", "remote": false },
+    { "binding": "MEDIA_PUBLIC", "bucket_name": "luminarte-poc-published", "remote": false }
+  ],
   "assets": {
     "binding": "ASSETS",
     "directory": "./dist/client",

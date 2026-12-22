@@ -1,0 +1,107 @@
+---
+import { env } from "cloudflare:workers";
+import { drizzle } from "drizzle-orm/d1";
+import { current, privateHeaders } from "../auth/server";
+import { projects } from "../db/schema";
+import Page from "../layouts/Page.astro";
+import { formats } from "../media/formats";
+
+const user = await current(Astro.request);
+if (!user) return Astro.redirect("/login");
+Astro.response.headers.set("Cache-Control", privateHeaders["Cache-Control"]);
+const list = await drizzle(env.DB).select({ id: projects.id, slug: projects.slug }).from(projects).orderBy(projects.slug);
+const admin = ["admin", "owner"].includes(user.role);
+---
+<Page title="Archivos de prueba">
+  <p>{user.name} · {admin ? "Las cargas son privadas hasta que las publiques." : "Solo lectura."}</p>
+  {admin && <form class="grid gap-3">
+    <label>Proyecto
+      <select name="project" class="ml-2 bg-slate-800 p-2">
+        {list.map(p => <option value={p.id}>{p.slug}</option>)}
+      </select>
+    </label>
+    <label>Orden <input class="w-24 border p-2" name="position" type="number" min="0" value="0" required /></label>
+    <input type="file" required name="file" aria-label="Archivo" accept={formats.flatMap(f => f.extensions.map(e => `.${e}`)).join(",")} />
+    <p>Imágenes hasta 12 MiB, GLB y USDZ hasta 100 MiB, videos hasta 220 MiB.</p>
+    <button class="bg-sky-800 p-2">Subir archivo privado</button>
+  </form>}
+  <output aria-live="polite"></output>
+  <ul class="space-y-5" data-admin={String(admin)}></ul>
+  <a href="/login" class="underline">Volver a la sesión</a>
+</Page>
+<script>
+  import { format, validSize } from "../media/formats";
+  import type { Asset } from "../media/serve";
+  const list = document.querySelector("ul")!;
+  const form = document.querySelector("form");
+  const status = document.querySelector("output")!;
+  async function send(url: string, method: string, file?: File) {
+    status.value = "Procesando…";
+    try {
+      const headers = new Headers();
+      if (file) {
+        const type = format(file.name);
+        if (!type || !validSize(file.size, type.limit)) throw new Error("Revisa el formato y tamaño.");
+        const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+        headers.set("X-SHA256", Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join(""));
+        headers.set("Content-Type", type.mime);
+        url += `&name=${encodeURIComponent(file.name)}`;
+      }
+      const res = await fetch(url, { method, headers, body: file });
+      if (!res.ok) {
+        const error = await res.json().catch(() => null) as { message?: string } | null;
+        throw new Error(error?.message ?? `Error ${res.status}`);
+      }
+      status.value = "Cambio guardado.";
+      await refresh();
+    } catch (error) {
+      status.value = error instanceof Error ? error.message : "No se completó la operación.";
+    }
+  }
+  if (form) form.onsubmit = event => {
+    event.preventDefault();
+    const data = new FormData(form);
+    const file = data.get("file");
+    if (file instanceof File) void send(`/api/media?project=${data.get("project")}&position=${data.get("position")}`, "PUT", file);
+  };
+  async function refresh() {
+    const res = await fetch("/api/media");
+    if (!res.ok) throw new Error("No se pudo consultar la lista. Revisa tu sesión.");
+    const rows = await res.json() as Asset[];
+    list.replaceChildren();
+    if (!rows.length) list.textContent = "Aún no hay archivos.";
+    for (const row of rows) {
+      const url = `/api/media?id=${row.id}`;
+      const li = document.createElement("li");
+      li.className = "flex flex-wrap gap-3 border-t pt-3";
+      li.textContent = `${row.projectId} · ${row.position} · ${row.size} bytes`;
+      const link = document.createElement("a");
+      link.href = row.publicKey ? `/media/${row.publicKey}` : url;
+      link.textContent = `${row.originalName} (${row.publicKey ? "público" : "privado"})`;
+      link.className = "break-all text-sky-300 underline";
+      li.appendChild(link);
+      if (list.dataset.admin === "true") {
+        const button = (label: string, run: () => void) => {
+          const b = document.createElement("button");
+          b.textContent = label;
+          b.className = "underline";
+          b.onclick = run;
+          li.appendChild(b);
+        };
+        if (row.publicKey) button("Retirar publicación", () => void send(url + "&action=unpublish", "DELETE"));
+        else {
+          button("Reemplazar", () => {
+            const input = document.createElement("input");
+            input.type = "file";
+            input.onchange = () => { if (input.files?.[0]) void send(url, "PUT", input.files[0]); };
+            input.click();
+          });
+          button("Publicar", () => void send(url, "POST"));
+          button("Eliminar", () => { if (confirm("¿Eliminar este archivo?")) void send(url, "DELETE"); });
+        }
+      }
+      list.appendChild(li);
+    }
+  }
+  void refresh().catch(error => { status.value = error.message; });
+</script>

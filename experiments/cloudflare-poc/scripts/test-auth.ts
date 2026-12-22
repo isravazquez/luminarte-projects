@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
+import { run } from "./https-server.ts";
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import { setTimeout as pause } from "node:timers/promises";
@@ -11,29 +10,6 @@ import { account, session as sessions } from "../src/db/auth-schema.ts";
 import { mailbox } from "../src/db/schema.ts";
 import { local } from "./local.ts";
 import { credentials, expectStatus, login, session, users } from "./client.ts";
-
-// Detener cada instancia antes de abrir D1 desde el proceso de prueba.
-async function run(fn: () => Promise<void>) {
-  const server = spawn("wrangler", ["dev", "--local", "--ip", "127.0.0.1", "--port", "8788",
-    "--local-protocol", "https", "--upstream-protocol", "https"], { stdio: ["ignore", "pipe", "inherit"] });
-  const exit = once(server, "exit");
-  const timeout = setTimeout(() => server.kill(), 30000);
-  try {
-    let log = "";
-    for await (const chunk of server.stdout.iterator({ destroyOnReturn: false })) {
-      log += chunk;
-      if (log.includes("Ready on https://127.0.0.1:8788")) break;
-    }
-    assert.ok(log.includes("Ready on https://127.0.0.1:8788"), "Wrangler HTTPS no arrancó");
-    clearTimeout(timeout);
-    server.stdout.resume();
-    await fn();
-  } finally {
-    clearTimeout(timeout);
-    server.kill();
-    await exit;
-  }
-}
 
 const [owner, admin, employee] = users;
 const cookies: string[] = [];

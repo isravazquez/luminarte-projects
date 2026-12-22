@@ -10,6 +10,9 @@
     "auth:setup": "node scripts/setup.ts",
     "auth:preview": "wrangler dev --local --ip 127.0.0.1 --port 8788 --local-protocol https --upstream-protocol https",
     "test:auth": "node scripts/test-auth.ts",
+    "test:media": "node scripts/test-media.ts",
+    "test:presign": "node scripts/test-presign.ts",
+    "media:gc": "node scripts/media-gc.ts",
     "bench:auth": "node scripts/bench.ts",
     "kdf:preview": "wrangler dev --config scripts/kdf.jsonc --ip 127.0.0.1 --port 8789 --local",
     "bench:kdf": "node scripts/bench.ts kdf",
@@ -37,6 +40,7 @@
   "devDependencies": {
     "@astrojs/check": "0.9.12",
     "@types/node": "24.19.5",
+    "aws4fetch": "1.0.20",
     "drizzle-kit": "0.31.11",
     "typescript": "6.0.3",
     "wrangler": "4.175.0"

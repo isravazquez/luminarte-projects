@@ -19,7 +19,7 @@ if (!existsSync(file)) {
   writeFileSync(file, JSON.stringify(users), { mode: 0o600, flag: "wx" });
 }
 
-await local(async binding => {
+export async function setupUsers(binding: D1Database) {
   const db = drizzle(binding);
   for (const { role, name, email, password } of JSON.parse(readFileSync(file, "utf8"))) {
     const id = `synthetic-${role}`;
@@ -30,5 +30,8 @@ await local(async binding => {
       }).onConflictDoNothing({ target: account.id }),
     ]);
   }
-});
-console.log("Usuarios locales listos. Datos de acceso en .wrangler/test-users.json (ignorado).");
+}
+if (import.meta.main) {
+  await local(setupUsers);
+  console.log("Usuarios locales listos. Datos de acceso en .wrangler/test-users.json (ignorado).");
+}
