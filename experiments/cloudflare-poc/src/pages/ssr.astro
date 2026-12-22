@@ -1,0 +1,8 @@
+---
+import Page from "../layouts/Page.astro";
+Astro.response.headers.set("Cache-Control", "no-store");
+const id = crypto.randomUUID();
+---
+<Page title="Renderizado por solicitud">
+  <p>Identificador de esta respuesta: <code data-request-id={id}>{id}</code></p>
+</Page>

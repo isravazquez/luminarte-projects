@@ -1,0 +1,12 @@
+---
+import Page from "../layouts/Page.astro";
+export const prerender = true;
+---
+<Page title="Página estática">
+  <nav class="flex flex-col gap-3 text-sky-300 underline">
+    <a href="/ssr">Renderizado por solicitud</a>
+    <a href="/preview/completo">Propuesta sintética</a>
+    <a href="/api/health">Respuesta JSON</a>
+    <a href="/probe.txt">Archivo estático</a>
+  </nav>
+</Page>

@@ -1,0 +1,27 @@
+{
+  "name": "luminarte-cloudflare-poc",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "24.x" },
+  "scripts": {
+    "fixtures": "node ../../tests/fixtures/baseline/server.mjs",
+    "dev": "astro dev --host 127.0.0.1 --port 4325",
+    "check": "wrangler types && astro check",
+    "build": "astro build",
+    "preview": "wrangler dev --local --ip 127.0.0.1 --port 8787",
+    "test": "node smoke.mjs"
+  },
+  "dependencies": {
+    "@astrojs/cloudflare": "14.4.11",
+    "@tailwindcss/vite": "4.3.5",
+    "astro": "7.5.3",
+    "tailwindcss": "4.3.5"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "@types/node": "24.19.5",
+    "typescript": "6.0.3",
+    "wrangler": "4.175.0"
+  }
+}

@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+
+const mode = process.argv[2] ?? "preview";
+assert.ok(["dev", "preview"].includes(mode), "Usar dev o preview");
+const origin = `http://127.0.0.1:${mode === "dev" ? 4325 : 8787}`;
+
+async function read(path, worker, status = 200) {
+  const response = await fetch(origin + path, { redirect: "error" });
+  assert.equal(response.status, status, `${path}: se esperaba ${status}, llegó ${response.status}`);
+  assert.equal(response.headers.get("x-poc-worker"), worker ? "executed" : null, path);
+  if (path.startsWith("/preview/") && status === 200) {
+    assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow, noarchive");
+  }
+  console.log(`${path} ${status} · ${worker ? "Worker" : "estático"}`);
+  return response.text();
+}
+
+const runtime = JSON.parse(await read("/api/health", true));
+assert.deepEqual(runtime, { runtime: "Cloudflare-Workers", assetsBinding: true, localFixtures: true });
+assert.equal((await read("/probe.txt", false)).trim(), "luminarte-static-asset");
+// Astro dev aún renderiza la ruta prerenderizada; el build debe evitar el Worker.
+const home = await read("/", mode === "dev");
+assert.match(home, /Página estática/);
+if (mode === "preview") {
+  const css = home.match(/href="(\/_astro\/[^"]+\.css)"/)?.[1];
+  const styles = css ? await read(css, false) : home;
+  assert.match(styles, /\.bg-slate-950\b/);
+}
+const requestId = async () => (await read("/ssr", true)).match(/data-request-id="([^"]+)"/)?.[1];
+const first = await requestId();
+const second = await requestId();
+assert.ok(first && second && first !== second, "Se esperaba un HTML nuevo por solicitud");
+
+for (const [slug, model, images, videos] of [
+  ["solo-modelo", "/lit.glb", 0, 0],
+  ["luminoso", "/lit.glb", 1, 0],
+  ["fotos", "ninguno", 3, 0],
+  ["video", "ninguno", 0, 1],
+  ["completo", "/lit.glb", 2, 1],
+  ["vacio", "ninguno", 0, 0],
+  ["texto", "ninguno", 0, 0],
+  ["galeria", "ninguno", 30, 1],
+  ["sin-emision", "/plain.glb", 0, 0],
+]) {
+  const html = await read(`/preview/${slug}`, true);
+  assert.ok(html.includes(`Propuesta LU · ${slug}`), slug);
+  assert.ok(html.includes(`Modelo: ${model} · Imágenes: ${images} · Videos: ${videos}`), slug);
+  assert.equal(html.match(/<img\b/g)?.length ?? 0, images);
+}
+await read("/preview/missing", true, 404);
+await read("/preview/error", true, 502);
+console.log(`OK · ${mode}`);
