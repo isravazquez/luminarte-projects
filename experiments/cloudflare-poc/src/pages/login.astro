@@ -1,0 +1,46 @@
+---
+import Page from "../layouts/Page.astro";
+---
+<Page title="Prueba de acceso">
+  <form class="grid gap-4" method="post">
+    <label>Correo <input class="block border p-2" name="email" type="email" autocomplete="username" required /></label>
+    <label>Contraseña <input class="block border p-2" name="password" type="password" autocomplete="current-password" required /></label>
+    <button class="bg-sky-800 p-2">Iniciar sesión</button>
+  </form>
+  <div class="flex flex-wrap gap-4 text-sky-300 underline">
+    <button data-path="access/session">Consultar sesión</button>
+    <a href="/protected">Ruta protegida</a>
+    <button data-path="access/admin">Permiso de administrador</button>
+    <button data-path="access/owner">Permiso de principal</button>
+    <button data-path="auth/sign-out">Cerrar sesión</button>
+  </div>
+  <output aria-live="polite"></output>
+</Page>
+<script>
+  const form = document.querySelector("form")!;
+  const output = document.querySelector("output")!;
+  async function invoke(path: string, data?: object) {
+    try {
+      const res = await fetch(`/api/${path}`, data ? {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
+      } : {});
+      if (!res.ok) {
+        output.value = res.status === 429 ? "Demasiados intentos. Espera unos segundos."
+          : res.status === 403 ? "Permiso denegado." : "Sin sesión o credenciales incorrectas.";
+        return;
+      }
+      const result = await res.json() as { name?: string; role?: string };
+      output.value = result.name ? `${result.name} · ${result.role}` :
+        path === "auth/sign-out" ? "Sesión cerrada." : "Acceso permitido.";
+    } catch { output.value = "No se pudo contactar al servidor."; }
+  }
+  form.onsubmit = event => {
+    event.preventDefault();
+    void invoke("auth/sign-in/email", Object.fromEntries(new FormData(form)));
+    form.reset();
+  };
+  document.querySelectorAll<HTMLButtonElement>("[data-path]").forEach(button => {
+    const path = button.dataset.path!;
+    button.onclick = () => invoke(path, path === "auth/sign-out" ? {} : undefined);
+  });
+</script>

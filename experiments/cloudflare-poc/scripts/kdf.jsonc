@@ -1,0 +1,6 @@
+{
+  "name": "luminarte-local-kdf",
+  "main": "./kdf-worker.ts",
+  "compatibility_date": "2026-12-10",
+  "compatibility_flags": ["nodejs_compat"]
+}

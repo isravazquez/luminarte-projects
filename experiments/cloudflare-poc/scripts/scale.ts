@@ -13,7 +13,7 @@ try {
   }
   await local(async db => {
     const count = (table: string) => db.prepare(`SELECT count(*) FROM ${table}`).first<number>("count(*)");
-    assert.equal(await count("d1_migrations"), 1);
+    assert.equal(await count("d1_migrations"), 2);
     assert.equal(await count("projects"), 0);
     const inserts = await db.batch([
       db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<5000)

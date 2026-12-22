@@ -3,8 +3,16 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "engines": { "node": "24.x" },
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
+    "auth:setup": "node scripts/setup.ts",
+    "auth:preview": "wrangler dev --local --ip 127.0.0.1 --port 8788 --local-protocol https --upstream-protocol https",
+    "test:auth": "node scripts/test-auth.ts",
+    "bench:auth": "node scripts/bench.ts",
+    "kdf:preview": "wrangler dev --config scripts/kdf.jsonc --ip 127.0.0.1 --port 8789 --local",
+    "bench:kdf": "node scripts/bench.ts kdf",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "wrangler d1 migrations apply DB --local",
     "db:seed": "node scripts/seed.ts",
@@ -14,6 +22,7 @@
     "dev": "astro dev --host 127.0.0.1 --port 4325",
     "check": "wrangler types && astro check",
     "build": "astro build",
+    "postbuild": "node -e \"const fs=require('node:fs'),file='dist/server/.dev.vars'; if(fs.existsSync(file)) fs.chmodSync(file,0o600)\"",
     "preview": "wrangler dev --local --ip 127.0.0.1 --port 8787",
     "test": "node smoke.mjs"
   },
@@ -21,6 +30,7 @@
     "@astrojs/cloudflare": "14.4.11",
     "@tailwindcss/vite": "4.3.5",
     "astro": "7.5.3",
+    "better-auth": "1.7.31",
     "drizzle-orm": "0.45.4",
     "tailwindcss": "4.3.5"
   },

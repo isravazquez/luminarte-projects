@@ -1,6 +1,12 @@
 import { sql } from "drizzle-orm";
 import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
+// Buzón de prueba local. Solo el script de pruebas lee el mensaje cifrado.
+export const mailbox = sqliteTable("mock_mail", {
+  recipient: text().primaryKey(),
+  message: text().notNull(),
+});
+
 const dates = {
   createdAt: integer("created_at").notNull().default(sql`(unixepoch())`),
   updatedAt: integer("updated_at").notNull().default(sql`(unixepoch())`),

@@ -8,6 +8,7 @@ async function read(path, worker, status = 200) {
   const response = await fetch(origin + path, { redirect: "error" });
   assert.equal(response.status, status, `${path}: se esperaba ${status}, llegó ${response.status}`);
   assert.equal(response.headers.get("x-poc-worker"), worker ? "executed" : null, path);
+  if (worker) assert.equal(response.headers.get("x-poc-auth-queries"), "0", path);
   if (path.startsWith("/preview/") && status === 200) {
     assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow, noarchive");
   }

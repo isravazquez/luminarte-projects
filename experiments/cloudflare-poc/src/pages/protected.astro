@@ -1,0 +1,11 @@
+---
+import Page from "../layouts/Page.astro";
+import { current, privateHeaders } from "../auth/server";
+const user = await current(Astro.request);
+if (!user) return new Response("Sesión requerida", { status: 401, headers: privateHeaders });
+Astro.response.headers.set("Cache-Control", "private, no-store");
+---
+<Page title="Ruta protegida">
+  <p>{user.name} · {user.role}</p>
+  <a href="/login">Volver a la prueba de sesión</a>
+</Page>
