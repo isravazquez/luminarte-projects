@@ -1,0 +1,90 @@
+name: Cloudflare manual validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      initialize_d1:
+        description: Apply approved baseline/auth migrations and initialize public examples
+        type: boolean
+        default: false
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: luminarte-projects-workers-dev
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    if: github.repository == 'isravazquez/luminarte-projects' && github.ref == 'refs/heads/refactor/cloudflare'
+    uses: ./.github/workflows/cloudflare-ci.yml
+
+  deploy:
+    needs: ci
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'isravazquez/luminarte-projects' && github.ref == 'refs/heads/refactor/cloudflare' && needs.ci.result == 'success'
+    environment: cloudflare-validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: experiments/cloudflare-poc
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+      WRANGLER_SEND_METRICS: 'false'
+      WRANGLER_HIDE_BANNER: 'true'
+      D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
+      WORKERS_SUBDOMAIN: ${{ vars.WORKERS_SUBDOMAIN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check branch tip and deployment variables
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse refs/remotes/origin/refactor/cloudflare)" = "$GITHUB_SHA"
+          test -n "$D1_DATABASE_ID"
+          test -n "$WORKERS_SUBDOMAIN"
+      - name: Rebuild and verify the selected commit without credentials
+        run: |
+          npm ci --no-audit --no-fund
+          npm run validation:build -- "$WORKERS_SUBDOMAIN" "$D1_DATABASE_ID"
+          npm run validation:test
+      - name: Verify D1, optionally initialize, then publish on workers.dev
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          VALIDATION_AUTH_SECRET: ${{ secrets.VALIDATION_AUTH_SECRET }}
+          VALIDATION_GATE: ${{ secrets.VALIDATION_GATE }}
+          INITIALIZE_D1: ${{ inputs.initialize_d1 }}
+        run: |
+          umask 077
+          secrets_file="$(mktemp --suffix=.json "$RUNNER_TEMP/worker-XXXXXXXX")"
+          trap 'rm -f "$secrets_file"' EXIT
+          node --input-type=module > "$secrets_file" <<'JS'
+          const { VALIDATION_AUTH_SECRET, VALIDATION_GATE } = process.env;
+          if (![VALIDATION_AUTH_SECRET, VALIDATION_GATE].every(s => /^[a-f0-9]{64}$/.test(s)) ||
+              VALIDATION_AUTH_SECRET === VALIDATION_GATE) throw Error("Invalid validation secrets");
+          process.stdout.write(JSON.stringify({ VALIDATION_AUTH_SECRET, VALIDATION_GATE }));
+          JS
+          unset VALIDATION_GATE VALIDATION_AUTH_SECRET
+          node validation/migrate.mjs --remote
+          node_modules/.bin/wrangler deploy --config .wrangler/validation-build/dist/server/wrangler.json --secrets-file "$secrets_file"
+      - name: Verify public SSR and blocked endpoints
+        run: |
+          origin="https://luminarte-projects.${WORKERS_SUBDOMAIN}.workers.dev"
+          for slug in lit plain; do
+            curl --fail --silent --show-error --retry 4 --retry-all-errors "$origin/preview/ar-$slug" -o "$RUNNER_TEMP/$slug.html"
+            grep -Fq "/examples/$slug.glb" "$RUNNER_TEMP/$slug.html"
+            curl --fail --silent --show-error "$origin/examples/$slug.glb" -o "$RUNNER_TEMP/$slug.glb"
+            cmp "$RUNNER_TEMP/$slug.glb" "../../tests/fixtures/baseline/$slug.glb"
+          done
+          for path in api/health api/media api/auth/session protected files ssr login; do
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "$origin/$path")" = 404
+          done

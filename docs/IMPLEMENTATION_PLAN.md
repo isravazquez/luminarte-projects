@@ -5,6 +5,29 @@ entregable valida la arquitectura antes de construir la administración definiti
 La [línea base](BASELINE.md) documenta el punto de partida. Aprobar el plan no equivale
 a haber superado las pruebas ni autoriza por sí solo recursos remotos.
 
+## Decisiones de entrega · actualización 1F.2A
+
+- El repositorio GitHub existente `isravazquez/luminarte-projects` es la fuente de
+  verdad. GitHub Actions ejecutará CI y los despliegues de Cloudflare con el
+  Wrangler fijado en el lockfile. No habilitar Workers Builds en paralelo.
+- Empezar con **Workers Free y D1**, Worker `luminarte-projects` y base
+  `luminarte-projects-db`. `workers.dev` será una URL temporal de validación;
+  no habrá infraestructura permanente de staging. Esto sustituye los nombres
+  y la topología propuestos en [1F.1](PHASE_1F_PREPARATION.md).
+- Solo se habilita `workflow_dispatch` desde `refactor/cloudflare` tras CI
+  satisfactoria. No hay despliegue Cloudflare desde `main`, PR o push. Véase
+  [CI/CD](CI_CD.md) para el requisito de registro en la rama predeterminada,
+  protección del entorno, migraciones y recuperación.
+- Cloudflare ya gestiona DNS de `luminarte.mx`. `projects.luminarte.mx` sigue
+  apuntando a Vercel, que continúa en servicio hasta aprobar la migración.
+  No añadir rutas ni dominios al Worker durante la validación. El cambio de
+  tráfico y la retirada de `workers.dev` requieren una decisión posterior.
+- R2 y el panel se aplazan. Se probará Better Auth con un único operador
+  autorizado y sin registro público para medir CPU. Los ejemplos 3D públicos
+  iniciales usan Static Assets. No introducir clientes ni históricos en esta
+  validación. Antes de producción retirar ejemplos, revisar la base y autorizar
+  explícitamente los siguientes cambios de esquema.
+
 ## Alcance
 
 - Empezar sin importar proyectos anteriores. Previsión: 40 al mes, 480 al año,
@@ -77,8 +100,9 @@ tras la 8. El lanzamiento exige cerrar 10 y 11. Estimación global inicial: unas
    En Android probar Scene Viewer y en iOS Quick Look vía USDZ temporal: escala,
    pared, materiales y regreso al navegador. Comparar con el comportamiento nativo
    anterior sin exigir que AR reproduzca el posprocesamiento web.
-8. **Mediciones remotas.** Solo con autorización, usar Worker, D1 y R2 de validación
-   separados de producción. En Workers Logs consultar `$workers.cpuTimeMs`,
+8. **Mediciones remotas.** Solo con autorización, empezar por SSR, Worker y D1 en
+   `workers.dev` y medir el login protegido. Añadir R2 posteriormente, sin duplicar
+   entornos permanentes. En Workers Logs consultar `$workers.cpuTimeMs`,
    `$workers.wallTimeMs`, `$workers.outcome`, errores `exceededCpu`, arranques y
    métricas D1. Los cronómetros JS y la emulación local no certifican la cuota real.
    No registrar secretos, correos, cookies, tokens ni URLs firmadas.
@@ -190,9 +214,10 @@ revisiones y objetos pertenecen al proyecto. Detectar escrituras concurrentes co
   Pruebas unitarias de slugs, roles, formatos, URLs y portada; integración para
   migraciones, sesiones y fallos parciales; recorrido completo desde alta hasta
   republicación y despublicación.
-- **Cloudflare:** confirmar Free y suscripción R2, autorizar CLI, crear por separado
-  validación y producción, asignar `DB`, `ASSETS_PRIVATE` y `ASSETS_PUBLIC`,
-  configurar dominios, HTTPS, CORS, caché, observabilidad, alertas y acceso a validación.
+- **Cloudflare:** confirmar Free, registrar `workers.dev` y preparar D1 `DB`.
+  GitHub Actions hará el despliegue manual con permisos mínimos. Solo después
+  de aprobar R2, activar su suscripción, asignar los bindings de medios privados
+  y publicados y configurar HTTPS, CORS, caché, observabilidad y alertas.
   Configurar `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, `R2_ACCOUNT_ID`,
   `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `MEDIA_BASE_URL` y correo. Secretos
   solo en servidor. Conservar IDs públicos opcionales de GA4 y Clarity únicamente

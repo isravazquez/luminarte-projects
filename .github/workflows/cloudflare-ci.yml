@@ -1,0 +1,61 @@
+name: Cloudflare CI
+
+on:
+  pull_request:
+    paths:
+      - 'experiments/cloudflare-poc/**'
+      - 'tests/fixtures/baseline/**'
+      - '.github/workflows/cloudflare-*.yml'
+  push:
+    branches: [refactor/cloudflare]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: experiments/cloudflare-poc
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+      WRANGLER_SEND_METRICS: 'false'
+      WRANGLER_HIDE_BANNER: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # sync:model-viewer verifies the original graphics against 0e9710e.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
+      - name: Prepare disposable local bindings
+        run: |
+          npm run db:migrate
+          npm run db:seed
+          npm run auth:setup
+          npm run db:viewer
+      - name: Astro, TypeScript and SSR build
+        run: |
+          npm run check
+          node_modules/.bin/tsc --noEmit
+          npm run build
+      - name: Local integration tests
+        run: |
+          npm run test:db
+          npm run test:scale
+          npm run test:restart
+          npm run test:auth
+          npm run test:presign
+      - name: Validate D1-only Worker, dry-run and migration replay
+        run: |
+          npm run validation:build
+          node validation/migrate.mjs --local
+          node validation/migrate.mjs --local
+          npm run validation:test
