@@ -5,3 +5,7 @@ dist/
 .dev.vars*
 .env*
 worker-configuration.d.ts
+public/vendor/
+public/logo.*
+public/favicon.*
+src/reference/

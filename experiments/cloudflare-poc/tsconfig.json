@@ -1,5 +1,14 @@
 {
   "extends": "astro/tsconfigs/strict",
+  "compilerOptions": {
+    "paths": {
+      "@/styles/global.css": ["./src/preview.css"],
+      "@/*": ["./src/reference/*"],
+      "@components/*": ["./src/reference/components/*"],
+      "@layouts/*": ["./src/reference/layouts/*"],
+      "@lib/*": ["./src/reference/lib/*"]
+    }
+  },
   "include": [".astro/types.d.ts", "worker-configuration.d.ts", "src/**/*", "scripts/**/*.ts", "drizzle.config.ts"],
   "exclude": ["dist"]
 }

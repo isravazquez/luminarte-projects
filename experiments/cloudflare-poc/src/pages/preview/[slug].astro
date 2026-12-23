@@ -1,7 +1,7 @@
 ---
 import { env } from "cloudflare:workers";
 import { published } from "../../db/public";
-import Page from "../../layouts/Page.astro";
+import Proposal from "../../Proposal.astro";
 
 const { slug } = Astro.params;
 if (!slug) return new Response("Sin slug", { status: 404 });
@@ -18,12 +18,4 @@ if (!project) return new Response("Propuesta inexistente", { status: 404 });
 Astro.response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
 Astro.response.headers.set("Cache-Control", "no-store");
 ---
-<Page title={project.name}>
-  <p class="whitespace-pre-line">{project.description}</p>
-  <p>Modelo: {project.model ?? "ninguno"} · Imágenes: {project.images.length} · Videos: {project.videos.length}</p>
-  <div class="grid grid-cols-2 gap-3">
-    {project.images.map((key, index) => (
-      <img src={key} loading="lazy" alt={`Vista ${index + 1}`} />
-    ))}
-  </div>
-</Page>
+<Proposal project={project} slug={slug} />

@@ -38,8 +38,8 @@ await local(async binding => {
     const inserts = [];
     for (let i = 0; i < assets.length; i += 20) inserts.push(db.insert(media).values(assets.slice(i, i + 20)));
     await db.batch([
-      db.delete(projects).where(eq(projects.id, projectId)),
-      db.insert(projects).values({ id: projectId, slug, ...dates }),
+      db.delete(revisions).where(eq(revisions.projectId, projectId)),
+      db.insert(projects).values({ id: projectId, slug, ...dates }).onConflictDoNothing({ target: projects.id }),
       db.insert(revisions).values(versions),
       ...inserts,
     ]);

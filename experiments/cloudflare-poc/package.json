@@ -7,6 +7,10 @@
     "node": "24.x"
   },
   "scripts": {
+    "postinstall": "npm run sync:model-viewer",
+    "sync:model-viewer": "node scripts/sync-viewer.mjs",
+    "db:viewer": "node scripts/viewer-assets.ts",
+    "test:viewer": "node scripts/test-viewer.mjs",
     "auth:setup": "node scripts/setup.ts",
     "auth:preview": "wrangler dev --local --ip 127.0.0.1 --port 8788 --local-protocol https --upstream-protocol https",
     "test:auth": "node scripts/test-auth.ts",
@@ -31,17 +35,25 @@
   },
   "dependencies": {
     "@astrojs/cloudflare": "14.4.11",
+    "@fontsource/montserrat": "5.2.8",
+    "@google/model-viewer": "4.1.0",
+    "@google/model-viewer-effects": "1.5.0",
+    "@monogrid/gainmap-js": "3.4.0",
     "@tailwindcss/vite": "4.3.5",
     "astro": "7.5.3",
     "better-auth": "1.7.31",
     "drizzle-orm": "0.45.4",
-    "tailwindcss": "4.3.5"
+    "lit": "3.3.2",
+    "postprocessing": "6.37.2",
+    "tailwindcss": "4.3.5",
+    "three": "0.172.0"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
     "@types/node": "24.19.5",
     "aws4fetch": "1.0.20",
     "drizzle-kit": "0.31.11",
+    "playwright": "1.66.1",
     "typescript": "6.0.3",
     "wrangler": "4.175.0"
   }

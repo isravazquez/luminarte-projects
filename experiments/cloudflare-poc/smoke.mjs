@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 const mode = process.argv[2] ?? "preview";
 assert.ok(["dev", "preview"].includes(mode), "Usar dev o preview");
@@ -47,8 +48,21 @@ for (const [slug, model, images, videos] of [
 ]) {
   const html = await read(`/preview/${slug}`, true);
   assert.ok(html.includes(`Propuesta LU · ${slug}`), slug);
-  assert.ok(html.includes(`Modelo: ${model} · Imágenes: ${images} · Videos: ${videos}`), slug);
-  assert.equal(html.match(/<img\b/g)?.length ?? 0, images);
+  assert.equal(html.match(/data-gallery-type="image"/g)?.length ?? 0, images);
+  assert.equal(html.match(/data-gallery-type="video"/g)?.length ?? 0, videos);
+  const src = html.match(/<model-viewer\b[^>]*\bsrc="([^"]+)"/)?.[1];
+  assert.equal(html.includes("/vendor/model-viewer-module.min.js"), model !== "ninguno");
+  if (model === "ninguno") {
+    assert.equal(src, undefined);
+    assert.ok(html.includes("Modelo 3D no disponible"));
+  } else {
+    assert.match(src, /^\/media\/published-[\da-f-]+\.glb$/);
+    const res = await fetch(origin + src, { redirect: "error" });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("x-poc-auth-queries"), "0");
+    assert.equal(res.headers.get("content-type"), "model/gltf-binary");
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), readFileSync(`../../tests/fixtures/baseline${model}`));
+  }
 }
 await read("/preview/missing", true, 404);
 await read("/preview/solo-borrador", true, 404);
