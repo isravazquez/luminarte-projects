@@ -102,6 +102,12 @@ El grupo `luminarte-projects-workers-dev` serializa los dispatch sin cancelar la
 - Si falla D1, se corta el job. Wrangler revierte la migración fallida, no las anteriores. Si falla el despliegue o el smoke, no hay rollback automático. Registrar SHA, versión y bookmark. Si hay versión compatible, restaurarla desde el panel o `wrangler rollback <version-id> --config <config-generada>`. Si es el primer Worker, desactivar la URL temporal desde el panel mientras se investiga. Vercel sigue atendiendo producción.
 - Una reversión de Worker **no** revierte D1. Preferir corrección aditiva. Si hace falta restaurar, detener escrituras, comprobar cuenta/UUID y conservar el estado actual. Con autorización del titular, desde el panel D1 o mediante `wrangler d1 time-travel restore luminarte-projects-db --bookmark <bookmark> --config <config-generada>` restaurar dentro de los siete días de Free. Se pierden cambios posteriores. Revisar historial, integridad y ambas propuestas antes de reabrir. No automatizar borrados ni restauraciones.
 
+## Verificar el Worker existente sin desplegar
+
+Con Node 24, desde `experiments/cloudflare-poc`, ejecutar `WORKERS_SUBDOMAIN=luminarte node validation/http.mjs`. No requiere instalar paquetes, credenciales ni lanzar Actions. Es el mismo paso final del despliegue: solo GET, sin seguir redirecciones. D1 ya está inicializada; mantener `initialize_d1=false` en futuros despliegues autorizados. No relanzar el workflow para repetir este diagnóstico.
+
+Presupuesto compartido de 120 s, hasta 10 s por petición y esperas de 1, 2, 4, 8 y luego 15 s. Solo se reintentan errores temporales de red, 408, 429, determinados 5xx y 404 de las cuatro rutas públicas durante propagación. Las páginas deben devolver HTML con `noindex` y las referencias multimedia esperadas; los GLB deben coincidir byte a byte. Las siete rutas privadas requieren 404 vacío con `no-store`. Cualquier contenido incorrecto, redirección, error definitivo o fallo persistente termina con código no nulo. Pruebas sin red: `node --test validation/http.test.mjs`.
+
 ## Orden del primer despliegue autorizado
 
 1. Confirmar la política de Previews en Vercel. Revisar la rama de trabajo y sus workflows antes de permitir acceso al token.

@@ -85,14 +85,4 @@ jobs:
           node validation/migrate.mjs --remote apply
           node_modules/.bin/wrangler deploy --config .wrangler/validation-build/dist/server/wrangler.json --secrets-file "$secrets_file"
       - name: Verify public SSR and blocked endpoints
-        run: |
-          origin="https://luminarte-projects.${WORKERS_SUBDOMAIN}.workers.dev"
-          for slug in lit plain; do
-            curl --fail --silent --show-error --retry 4 --retry-all-errors "$origin/preview/ar-$slug" -o "$RUNNER_TEMP/$slug.html"
-            grep -Fq "/examples/$slug.glb" "$RUNNER_TEMP/$slug.html"
-            curl --fail --silent --show-error "$origin/examples/$slug.glb" -o "$RUNNER_TEMP/$slug.glb"
-            cmp "$RUNNER_TEMP/$slug.glb" "../../tests/fixtures/baseline/$slug.glb"
-          done
-          for path in api/health api/media api/auth/session protected files ssr login; do
-            test "$(curl -sS -o /dev/null -w '%{http_code}' "$origin/$path")" = 404
-          done
+        run: node validation/http.mjs
