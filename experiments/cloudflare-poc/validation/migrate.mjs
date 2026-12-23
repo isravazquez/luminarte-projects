@@ -3,10 +3,14 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
+import { checkSchema, checkTarget } from "./preflight.mjs";
 
 const mode = process.argv[2];
-assert.ok(["--local", "--remote"].includes(mode));
+assert.ok(["--local", "--remote"].includes(mode) && process.argv.length === 4);
 const remote = mode === "--remote";
+const phase = process.argv[3];
+assert.ok((remote ? ["preflight", "apply"] : ["initialize", "verify"]).includes(phase));
+const initial = remote ? process.env.INITIALIZE_D1 === "true" : phase === "initialize";
 const root = resolve(".wrangler/validation-build");
 const file = `${root}/dist/server/wrangler.json`;
 const config = JSON.parse(readFileSync(file, "utf8"));
@@ -28,8 +32,11 @@ const wrangler = (...args) => execFileSync(resolve("node_modules/.bin/wrangler")
   ["d1", ...args, "--config", file], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
 const target = ["DB", mode, ...(remote ? [] : ["--persist-to", `${root}/test-db`])];
 function query(command) {
-  const [result] = JSON.parse(wrangler("execute", ...target, "--command", command, "--json"));
+  const results = JSON.parse(wrangler("execute", ...target, "--command", command, "--json"));
+  assert.ok(Array.isArray(results) && results.length === 1);
+  const [result] = results;
   assert.equal(result.success, true);
+  assert.ok(Array.isArray(result.results));
   return result.results;
 }
 if (remote) {
@@ -38,42 +45,35 @@ if (remote) {
   assert.equal(env.GITHUB_EVENT_NAME, "workflow_dispatch");
   assert.equal(env.GITHUB_REPOSITORY, "isravazquez/luminarte-projects");
   assert.equal(env.GITHUB_REF, "refs/heads/refactor/cloudflare");
-  assert.match(env.CLOUDFLARE_ACCOUNT_ID, /^[a-f0-9]{32}$/);
-  assert.ok(env.CLOUDFLARE_API_TOKEN);
-  assert.equal(db.database_id, env.D1_DATABASE_ID);
-  assert.match(config.vars.VALIDATION_ORIGIN, /^https:\/\/luminarte-projects\.[a-z0-9-]+\.workers\.dev$/);
-  const databases = JSON.parse(wrangler("list", "--json"));
-  assert.ok(databases.some(item => item.uuid === db.database_id && item.name === db.database_name),
-    "La base y el UUID no coinciden en la cuenta autorizada");
+  await checkTarget(config, env);
 }
-const tables = query("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*'")
-  .map(row => row.name);
-const history = () => query("SELECT name FROM d1_migrations ORDER BY id").map(row => row.name);
-const applied = tables.includes("d1_migrations") ? history() : [];
-assert.deepEqual(applied, expected.slice(0, applied.length), "Historial D1 inesperado");
-const schema = applied.length ? ["project_revisions", "projects", "revision_assets"] : [];
-if (applied.includes("0001_auth.sql")) schema.push("account", "rate_limit", "session", "user", "verification");
-assert.deepEqual(tables.filter(t => t !== "d1_migrations").sort(), schema.sort(), "Esquema no previsto");
-
-const empty = !applied.length || !query("SELECT id FROM projects LIMIT 1").length;
-if (applied.length !== expected.length || empty) {
-  if (remote) {
-    assert.equal(process.env.INITIALIZE_D1, "true", "Inicialización D1 no autorizada");
+if (initial) {
+  checkSchema(query, expected, true);
+  console.log("OK · D1 vacía sin historial");
+  if (phase === "preflight") {
     const { bookmark } = JSON.parse(wrangler("time-travel", "info", "DB", "--json"));
-    assert.ok(bookmark);
+    assert.match(bookmark, /^[a-zA-Z0-9_-]+$/);
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `D1 antes de inicializar: \`${bookmark}\` (UTC ${new Date().toISOString()})\n`);
+    appendFileSync(process.env.GITHUB_OUTPUT, `ready=${process.env.GITHUB_SHA}\n`);
+    process.exit(0);
   }
-  if (applied.length !== expected.length) console.log(wrangler("migrations", "apply", ...target));
-  if (empty) console.log(wrangler("execute", ...target, "--file", resolve("validation/examples.sql")));
+  if (remote) assert.ok(process.env.GITHUB_SHA && process.env.PREFLIGHT_SHA === process.env.GITHUB_SHA);
+  console.log(wrangler("migrations", "apply", ...target));
+  checkSchema(query, expected, false);
+  assert.deepEqual(query("SELECT 1 FROM projects LIMIT 1"), []);
+  console.log(wrangler("execute", ...target, "--file", resolve("validation/examples.sql")));
+} else {
+  checkSchema(query, expected, false);
 }
-assert.deepEqual(history(), expected);
 const [{ users, authorized, accounts }] = query(`SELECT COUNT(*) AS users,
   COUNT(CASE WHEN role='employee' AND email_verified=1 AND id NOT LIKE 'synthetic-%' THEN 1 END) AS authorized,
   (SELECT COUNT(*) FROM account) AS accounts FROM user`);
 assert.ok(users <= 1 && users === authorized && accounts === users, "Identidad de validación inesperada");
+if (initial) assert.equal(users, 0);
 assert.deepEqual(query("PRAGMA foreign_key_check"), []);
 assert.deepEqual(query("SELECT slug FROM projects ORDER BY slug").map(r => r.slug), ["ar-lit", "ar-plain"]);
 assert.deepEqual(query(`SELECT a.storage_key FROM revision_assets a JOIN project_revisions r
   ON r.id=a.revision_id WHERE r.state='published' ORDER BY a.storage_key`).map(r => r.storage_key),
   ["/examples/lit.glb", "/examples/plain.glb", "/examples/test.mp4"]);
 console.log("OK · esquema, historial y referencias D1");
+if (phase === "apply") await checkTarget(config, process.env);

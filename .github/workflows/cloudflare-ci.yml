@@ -53,9 +53,10 @@ jobs:
           npm run test:restart
           npm run test:auth
           npm run test:presign
-      - name: Validate D1-only Worker, dry-run and migration replay
+      - name: Validate D1-only Worker, dry-run and deployment guards
         run: |
+          node --test validation/preflight.test.mjs
           npm run validation:build
-          node validation/migrate.mjs --local
-          node validation/migrate.mjs --local
+          node validation/migrate.mjs --local initialize
+          node validation/migrate.mjs --local verify
           npm run validation:test

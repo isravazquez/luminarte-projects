@@ -56,8 +56,16 @@ jobs:
           npm ci --no-audit --no-fund
           npm run validation:build -- "$WORKERS_SUBDOMAIN" "$D1_DATABASE_ID"
           npm run validation:test
-      - name: Verify D1, optionally initialize, then publish on workers.dev
+      - name: Read-only Cloudflare preflight and recovery bookmark
+        id: preflight
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          INITIALIZE_D1: ${{ inputs.initialize_d1 }}
+        run: node validation/migrate.mjs --remote preflight
+      - name: Recheck D1 and Worker, optionally initialize, then publish on workers.dev
+        env:
+          PREFLIGHT_SHA: ${{ steps.preflight.outputs.ready }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           VALIDATION_AUTH_SECRET: ${{ secrets.VALIDATION_AUTH_SECRET }}
@@ -74,7 +82,7 @@ jobs:
           process.stdout.write(JSON.stringify({ VALIDATION_AUTH_SECRET, VALIDATION_GATE }));
           JS
           unset VALIDATION_GATE VALIDATION_AUTH_SECRET
-          node validation/migrate.mjs --remote
+          node validation/migrate.mjs --remote apply
           node_modules/.bin/wrangler deploy --config .wrangler/validation-build/dist/server/wrangler.json --secrets-file "$secrets_file"
       - name: Verify public SSR and blocked endpoints
         run: |

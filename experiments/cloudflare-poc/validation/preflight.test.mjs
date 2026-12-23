@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { checkSchema, checkTarget } from "./preflight.mjs";
+
+const uuid = "bdefdd6b-bce5-4d08-b49c-b429d783aec0";
+const env = { CLOUDFLARE_ACCOUNT_ID: "a".repeat(32), CLOUDFLARE_API_TOKEN: "offline",
+  D1_DATABASE_ID: uuid, WORKERS_SUBDOMAIN: "offline", INITIALIZE_D1: "true" };
+const config = { name: "luminarte-projects", vars: { VALIDATION_ORIGIN: "https://luminarte-projects.offline.workers.dev" },
+  d1_databases: [{ binding: "DB", database_id: uuid, database_name: "luminarte-projects-db" }] };
+const ok = result => Response.json({ success: true, result, errors: [] });
+const missing = (status = 404, code = 10007) => Response.json({ success: false, errors: [{ code }] }, { status });
+const existing = () => ok({ bindings: [{ type: "d1", name: "DB", id: uuid }] });
+const mock = (settings, db = { uuid, name: "luminarte-projects-db" }, subdomain = "offline") => (url, options) => {
+  assert.equal(options.method ?? "GET", "GET");
+  const base = `https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/`;
+  if (url === `${base}d1/database/${uuid}`) return ok(db);
+  if (url === `${base}workers/subdomain`) return ok({ subdomain });
+  assert.equal(url, `${base}workers/scripts/luminarte-projects/settings`);
+  return settings();
+};
+
+test("initial vs existing Worker, account and D1 identity", async () => {
+  const update = { ...env, INITIALIZE_D1: "false" };
+  await checkTarget(config, env, mock(missing));
+  await checkTarget(config, update, mock(existing));
+  await assert.rejects(checkTarget(config, update, mock(missing)));
+  await assert.rejects(checkTarget(config, update, mock(() => ok({ bindings: [] }))));
+  await assert.rejects(checkTarget(config, env, mock(existing)));
+  await assert.rejects(checkTarget(config, env, mock(missing, { uuid, name: "other" })));
+  await assert.rejects(checkTarget(config, env, mock(missing, { uuid: "other", name: "luminarte-projects-db" })));
+  await assert.rejects(checkTarget(config, env, mock(missing, undefined, "other")));
+  await assert.rejects(checkTarget(config, { ...env, D1_DATABASE_ID: "other" }, mock(missing)));
+  await assert.rejects(checkTarget(config, { ...env, INITIALIZE_D1: "" }, mock(missing)));
+});
+
+test("fail closed on permission, network and ambiguous responses", async () => {
+  for (const response of [() => missing(403), () => missing(404, 999), () => missing(500),
+    () => new Response("invalid"), () => Response.json({}), () => { throw Error("offline"); }]) {
+    await assert.rejects(checkTarget(config, env, mock(response)));
+  }
+});
+
+test("only known internal objects; reject even empty history and partial installations", () => {
+  const db = new DatabaseSync(":memory:");
+  const query = sql => db.prepare(sql).all();
+  const check = () => checkSchema(query, [], true);
+  check();
+  db.exec("CREATE TABLE _cf_KV(key TEXT PRIMARY KEY, value BLOB)");
+  check();
+  for (const sql of ["CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT)",
+    "CREATE TABLE _cf_fake(id)", "CREATE VIEW v AS SELECT 1", "CREATE INDEX idx ON _cf_KV(value)",
+    "CREATE TRIGGER t AFTER INSERT ON _cf_KV BEGIN SELECT 1; END"]) {
+    db.exec(`SAVEPOINT fixture; ${sql}`);
+    assert.throws(check, /D1 no está vacía/);
+    assert.throws(() => checkSchema(query, [], false), /Esquema/);
+    db.exec("ROLLBACK TO fixture; RELEASE fixture");
+  }
+  db.close();
+});
+
+test("both migrations and exact ordered history are mandatory for updates", () => {
+  const db = new DatabaseSync(":memory:");
+  const expected = ["0000_baseline.sql", "0001_auth.sql"];
+  const verify = () => checkSchema(sql => db.prepare(sql).all(), expected, false);
+  db.exec("CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE)");
+  for (const name of expected) db.exec(readFileSync(`migrations/${name}`, "utf8"));
+  db.exec("DROP TABLE mock_mail");
+  assert.throws(verify, /Historial/);
+  const insert = db.prepare("INSERT INTO d1_migrations(name) VALUES (?)");
+  insert.run(expected[0]);
+  assert.throws(verify, /Historial/);
+  insert.run(expected[1]);
+  verify();
+  insert.run("unexpected.sql");
+  assert.throws(verify, /Historial/);
+  db.close();
+});
