@@ -1,0 +1,19 @@
+name: Cloudflare manual validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      initialize_d1:
+        description: Apply approved baseline/auth migrations and initialize public examples
+        type: boolean
+        default: false
+        required: true
+
+permissions: {}
+
+# GitHub registra el dispatch en main y usa la definición de la rama seleccionada.
+jobs:
+  registration:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "Para validar en Cloudflare, selecciona refactor/cloudflare en Run workflow."
