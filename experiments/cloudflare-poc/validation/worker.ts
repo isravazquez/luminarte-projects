@@ -1,6 +1,6 @@
 import { handle } from "@astrojs/cloudflare/handler";
 import { timingSafeEqual } from "node:crypto";
-import { betterAuth } from "better-auth";
+import { betterAuth } from "better-auth/minimal";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { drizzle } from "drizzle-orm/d1";
 import { options } from "./auth/options";
