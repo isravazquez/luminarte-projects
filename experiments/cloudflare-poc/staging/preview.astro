@@ -1,0 +1,13 @@
+---
+import { env } from "cloudflare:workers";
+import { published } from "../../db/public";
+import Proposal from "../../Proposal.astro";
+
+const { slug } = Astro.params;
+if (!slug) return new Response(null, { status: 404 });
+const project = await published(env.DB, slug);
+if (!project) return new Response(null, { status: 404 });
+Astro.response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+Astro.response.headers.set("Cache-Control", "no-store");
+---
+<Proposal project={project} slug={slug} />

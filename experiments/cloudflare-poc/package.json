@@ -7,6 +7,8 @@
     "node": "24.x"
   },
   "scripts": {
+    "staging:prepare": "npm run sync:model-viewer && node staging/prepare.mjs",
+    "staging:test": "node staging/test.mjs",
     "postinstall": "npm run sync:model-viewer",
     "sync:model-viewer": "node scripts/sync-viewer.mjs",
     "db:viewer": "node scripts/viewer-assets.ts",
