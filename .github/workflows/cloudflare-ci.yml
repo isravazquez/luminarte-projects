@@ -51,12 +51,13 @@ jobs:
           npm run test:db
           npm run test:scale
           npm run test:restart
-          npm run test:auth
           npm run test:presign
-      - name: Validate D1-only Worker, dry-run and deployment guards
+      - name: Validate D1-only Worker, offline Google OAuth, dry-run and deployment guards
         run: |
-          node --test validation/preflight.test.mjs validation/http.test.mjs
+          node --test validation/*.test.mjs
           npm run validation:build
           node validation/migrate.mjs --local initialize
           node validation/migrate.mjs --local verify
-          npm run validation:test
+          node validation/test.mjs --snapshot
+          node staging/prepare.mjs --legacy
+          node validation/test.mjs --legacy

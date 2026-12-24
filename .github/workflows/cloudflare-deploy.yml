@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       initialize_d1:
-        description: Apply approved baseline/auth migrations and initialize public examples
+        description: Must stay false (D1 already initialized)
         type: boolean
         default: false
         required: true
@@ -21,9 +21,9 @@ jobs:
     if: github.repository == 'isravazquez/luminarte-projects' && github.ref == 'refs/heads/refactor/cloudflare'
     uses: ./.github/workflows/cloudflare-ci.yml
 
-  deploy:
+  validation:
     needs: ci
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'isravazquez/luminarte-projects' && github.ref == 'refs/heads/refactor/cloudflare' && needs.ci.result == 'success'
+    if: inputs.initialize_d1 == false && github.event_name == 'workflow_dispatch' && github.repository == 'isravazquez/luminarte-projects' && github.ref == 'refs/heads/refactor/cloudflare' && needs.ci.result == 'success'
     environment: cloudflare-validation
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -36,6 +36,8 @@ jobs:
       WRANGLER_HIDE_BANNER: 'true'
       D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
       WORKERS_SUBDOMAIN: ${{ vars.WORKERS_SUBDOMAIN }}
+      INITIALIZE_D1: ${{ inputs.initialize_d1 }}
+      VALIDATION_OPERATION: ${{ vars.VALIDATION_OPERATION }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,39 +52,58 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse refs/remotes/origin/refactor/cloudflare)" = "$GITHUB_SHA"
           test -n "$D1_DATABASE_ID"
-          test -n "$WORKERS_SUBDOMAIN"
-      - name: Rebuild and verify the selected commit without credentials
+          test "$WORKERS_SUBDOMAIN" = luminarte
+      - name: Select one operation for this run and SHA (default read-only)
+        id: select
+        run: node validation/release.mjs
+      - name: Build isolated validation files without secrets
+        env:
+          GOOGLE_CLIENT_ID: ${{ steps.select.outputs.action == 'deploy' && vars.GOOGLE_CLIENT_ID || 'offline.apps.googleusercontent.com' }}
+          RELEASE_ACTION: ${{ steps.select.outputs.action }}
         run: |
           npm ci --no-audit --no-fund
           npm run validation:build -- "$WORKERS_SUBDOMAIN" "$D1_DATABASE_ID"
-          npm run validation:test
-      - name: Read-only Cloudflare preflight and recovery bookmark
-        id: preflight
+          if [ "$RELEASE_ACTION" = recover ]; then
+            node staging/prepare.mjs --legacy "$WORKERS_SUBDOMAIN" "$D1_DATABASE_ID"
+          fi
+      - name: Read-only target, version, schema and identity checks
         env:
+          RELEASE_ACTION: ${{ steps.select.outputs.action }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          INITIALIZE_D1: ${{ inputs.initialize_d1 }}
         run: node validation/migrate.mjs --remote preflight
-      - name: Recheck D1 and Worker, optionally initialize, then publish on workers.dev
+      - name: Verify current public contract before any change
+        if: steps.select.outputs.action != 'recover'
         env:
-          PREFLIGHT_SHA: ${{ steps.preflight.outputs.ready }}
+          PROFILE: ${{ steps.select.outputs.action == 'verify-google' && 'google' || 'legacy' }}
+        run: node validation/http.mjs "$PROFILE"
+      - name: Apply only Google 0003 without publishing
+        if: steps.select.outputs.action == 'migrate'
+        env:
+          RELEASE_ACTION: ${{ steps.select.outputs.action }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: node validation/migrate.mjs --remote migrate
+      - name: Repeat read-only checks before publication
+        if: steps.select.outputs.action == 'deploy' || steps.select.outputs.action == 'recover'
+        env:
+          RELEASE_ACTION: ${{ steps.select.outputs.action }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: node validation/migrate.mjs --remote publish
+      - name: Publish Google or recover previous Worker without migrating
+        if: steps.select.outputs.action == 'deploy' || steps.select.outputs.action == 'recover'
+        env:
+          RELEASE_ACTION: ${{ steps.select.outputs.action }}
+          GOOGLE_CLIENT_SECRET: ${{ steps.select.outputs.action == 'deploy' && secrets.GOOGLE_CLIENT_SECRET || '' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           VALIDATION_AUTH_SECRET: ${{ secrets.VALIDATION_AUTH_SECRET }}
           VALIDATION_GATE: ${{ secrets.VALIDATION_GATE }}
-          INITIALIZE_D1: ${{ inputs.initialize_d1 }}
-        run: |
-          umask 077
-          secrets_file="$(mktemp --suffix=.json "$RUNNER_TEMP/worker-XXXXXXXX")"
-          trap 'rm -f "$secrets_file"' EXIT
-          node --input-type=module > "$secrets_file" <<'JS'
-          const { VALIDATION_AUTH_SECRET, VALIDATION_GATE } = process.env;
-          if (![VALIDATION_AUTH_SECRET, VALIDATION_GATE].every(s => /^[a-f0-9]{64}$/.test(s)) ||
-              VALIDATION_AUTH_SECRET === VALIDATION_GATE) throw Error("Invalid validation secrets");
-          process.stdout.write(JSON.stringify({ VALIDATION_AUTH_SECRET, VALIDATION_GATE }));
-          JS
-          unset VALIDATION_GATE VALIDATION_AUTH_SECRET
-          node validation/migrate.mjs --remote apply
-          node_modules/.bin/wrangler deploy --config .wrangler/validation-build/dist/server/wrangler.json --secrets-file "$secrets_file"
-      - name: Verify public SSR and blocked endpoints
-        run: node validation/http.mjs
+        run: node validation/publish.mjs
+      - name: Check expected contract after the operation
+        if: contains(fromJSON('["migrate","deploy","recover"]'), steps.select.outputs.action)
+        env:
+          PROFILE: ${{ steps.select.outputs.action == 'deploy' && 'google' || 'legacy' }}
+        run: node validation/http.mjs "$PROFILE"
