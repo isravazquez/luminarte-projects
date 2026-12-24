@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 
-const uuid = "bdefdd6b-bce5-4d08-b49c-b429d783aec0";
+export const validationDatabaseId = "bdefdd6b-bce5-4d08-b49c-b429d783aec0";
 const worker = "luminarte-projects";
 const database = "luminarte-projects-db";
 
-export async function checkTarget(config, env, request = fetch) {
+export async function checkTarget(config, env, request = fetch, { requireTimeTravel = false } = {}) {
+  const uuid = validationDatabaseId;
   const account = env.CLOUDFLARE_ACCOUNT_ID;
   assert.match(account, /^[a-f0-9]{32}$/);
   assert.ok(env.CLOUDFLARE_API_TOKEN);
@@ -44,6 +45,13 @@ export async function checkTarget(config, env, request = fetch) {
   assert.ok(versions?.length === 1 && versions[0].percentage === 100, "Versión activa ambigua");
   const version = versions[0].version_id;
   assert.match(version, /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+  if (requireTimeTravel) {
+    assert.equal(info.version, "production", "D1 requiere almacenamiento compatible con Time Travel");
+    const { bookmark } = await get(`d1/database/${uuid}/time_travel/bookmark`);
+    assert.ok(typeof bookmark === "string" && /^[a-f0-9]{8}(-[a-f0-9]{8}){2}-[a-f0-9]{32}$/i.test(bookmark),
+      "Time Travel no disponible");
+    console.log("OK · Time Travel disponible", new Date().toISOString());
+  }
   console.log(`OK · cuenta, subdominio, D1 y Worker ${version}`);
   return version;
 }

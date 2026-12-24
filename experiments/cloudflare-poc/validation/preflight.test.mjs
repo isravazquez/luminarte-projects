@@ -44,6 +44,25 @@ test("fail closed on permission, network and ambiguous responses", async () => {
   }
 });
 
+test("Time Travel exige GET válido y no revela el bookmark en mensajes ni errores", async t => {
+  const log = t.mock.method(console, "log", () => {});
+  const value = [8, 8, 8, 32].map(n => crypto.randomUUID().replaceAll("-", "").slice(0, n)).join("-");
+  const check = (reply, version = "production") => {
+    const other = mock(existing, { uuid, name: "luminarte-projects-db", version });
+    return checkTarget(config, env, (url, options) => {
+      if (!url.endsWith(`/d1/database/${uuid}/time_travel/bookmark`)) return other(url, options);
+      assert.equal(options.method ?? "GET", "GET");
+      return reply;
+    }, { requireTimeTravel: true });
+  };
+  assert.equal(await check(ok({ bookmark: value })), uuid);
+  await assert.rejects(check(ok({ bookmark: value }), "alpha"));
+  for (const reply of [missing(403), ok({}), ok({ bookmark: value + "!" }), new Response(value)]) {
+    await assert.rejects(check(reply), error => !error.stack.includes(value));
+  }
+  assert.ok(log.mock.calls.every(call => !call.arguments.join(" ").includes(value)));
+});
+
 test("only known internal objects; reject even empty history and partial installations", () => {
   const db = new DatabaseSync(":memory:");
   const query = sql => db.prepare(sql).all();

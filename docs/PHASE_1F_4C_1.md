@@ -22,9 +22,14 @@ Cada ejecución repite CI en el SHA seleccionado. La CI usa únicamente recursos
 
 ## Respaldo y migración futura
 
+**Excepción posterior:** únicamente para 0003 en la D1 experimental, el
+[permiso explícito de Time Travel del Bloque D](PHASE_1F_4C_D.md) sustituye
+el respaldo SQL del paso 1 y su quinto campo. En producción sigue siendo
+obligatorio el respaldo SQL verificado.
+
 1. Antes de escribir, con autorización separada: congelar cambios, comprobar 11 rutas, identidad y D1. Guardar fuera de Git una exportación SQL privada, hora UTC, destino, SHA-256 del archivo y bookmark real de Time Travel. Validar restauración aislada del respaldo antes de autorizar `migrate`. La presencia de la huella en la variable es una declaración del operador; Actions no recibe ni verifica el archivo privado.
 2. `migrate` requiere `0000_baseline.sql`, `0001_auth.sql` filtrada, cero identidades y verificaciones, dos proyectos, dos revisiones y tres recursos, `foreign_key_check` y `quick_check`. Se comparan los SHA-256 del paquete aislado con los fijados en `validation/migrate.mjs`. Los contadores de rate limiting deben conservarse. La consulta previa lee el historial directamente: `wrangler d1 migrations list` puede inicializar la tabla de historial.
-3. Se vuelve a consultar Time Travel inmediatamente antes del cambio; solo se registra la huella del bookmark adicional, no su valor. Conservar el bookmark real del paso 1. El único archivo que verá Wrangler en el directorio temporal es `0003_google.sql` (`e180d81b6b11bbf9829e1acc9b1e12f985246eb233d18ce9af7a838b3695e89e`). En Wrangler 4.175.0 `--force` elimina la pregunta interactiva, no el control del historial. No hay `0002_media.sql`, carga de ejemplos, bootstrap ni publicación en esa operación.
+3. Se vuelve a consultar Time Travel inmediatamente antes del cambio; solo se registra disponibilidad y hora UTC. Conservar el bookmark real del paso 1 en privado. El único archivo que verá Wrangler en el directorio temporal es `0003_google.sql` (`e180d81b6b11bbf9829e1acc9b1e12f985246eb233d18ce9af7a838b3695e89e`). En Wrangler 4.175.0 `--force` elimina la pregunta interactiva, no el control del historial. No hay `0002_media.sql`, carga de ejemplos, bootstrap ni publicación en esa operación.
 4. Contrastar historial, índices únicos, columna y CHECK, referencias, integridad, contadores y versión. Si falla cualquier comprobación o si el resultado es incierto, detenerse e inspeccionar en lectura. No reintentar ni reparar automáticamente. La comprobación de versión y la escritura no constituyen una operación atómica frente a terceros.
 5. Solo tras aprobación independiente: publicar, comprobar el perfil Google y luego autorizar el alta pendiente de [1F.4B](PHASE_1F_4B.md). El despliegue inicial no es un actualizador genérico para una instalación con usuarios.
 

@@ -24,7 +24,7 @@ jobs:
   validation:
     needs: ci
     if: inputs.initialize_d1 == false && github.event_name == 'workflow_dispatch' && github.repository == 'isravazquez/luminarte-projects' && github.ref == 'refs/heads/refactor/cloudflare' && needs.ci.result == 'success'
-    environment: cloudflare-validation
+    environment: &validation_environment cloudflare-validation
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -35,6 +35,7 @@ jobs:
       WRANGLER_SEND_METRICS: 'false'
       WRANGLER_HIDE_BANNER: 'true'
       D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
+      RELEASE_ENVIRONMENT: *validation_environment
       WORKERS_SUBDOMAIN: ${{ vars.WORKERS_SUBDOMAIN }}
       INITIALIZE_D1: ${{ inputs.initialize_d1 }}
       VALIDATION_OPERATION: ${{ vars.VALIDATION_OPERATION }}

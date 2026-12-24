@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { appendFileSync } from "node:fs";
+import { validationDatabaseId } from "./preflight.mjs";
 
 export const previousVersion = "5cafdca0-e648-4064-847e-54d4ad60e6c7";
 
@@ -23,7 +24,12 @@ export function select(env) {
   assert.ok(/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(version));
   if (action === "migrate") {
     assert.equal(version, previousVersion);
-    assert.ok(/^[a-f0-9]{64}$/.test(backup), "Falta la huella del respaldo verificado");
+    if (backup === "time-travel-only-0003-google") {
+      assert.equal(env.RELEASE_ENVIRONMENT, "cloudflare-validation");
+      assert.equal(env.D1_DATABASE_ID, validationDatabaseId);
+    } else {
+      assert.ok(/^[a-f0-9]{64}$/.test(backup), "Falta la huella del respaldo SQL verificado");
+    }
   }
   if (action === "recover") assert.notEqual(version, previousVersion);
   return { action, version };
@@ -33,7 +39,10 @@ export function checkHistory(action, history, expected) {
   const prior = expected.slice(0, -1);
   const before = history.length === prior.length;
   assert.deepEqual(history, before ? prior : expected, "Historial inesperado");
-  if (action === "migrate") assert.ok(before, "0003 ya registrada");
+  if (action === "migrate") {
+    assert.deepEqual(expected, ["0000_baseline.sql", "0001_auth.sql", "0003_google.sql"]);
+    assert.ok(before, "0003 ya registrada");
+  }
   else if (action !== "verify") assert.ok(!before, "Falta 0003");
   return before;
 }

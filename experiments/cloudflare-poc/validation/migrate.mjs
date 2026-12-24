@@ -105,14 +105,12 @@ if (remote) {
   assert.equal(action, process.env.RELEASE_ACTION);
   assert.ok(phase === "preflight" || (phase === "migrate" && action === "migrate") ||
     (phase === "publish" && ["deploy", "recover"].includes(action)));
-  const verifyVersion = async () => assert.equal(await checkTarget(config, process.env), version, "Cambió el Worker activo");
+  const verifyVersion = async (requireTimeTravel = false) => assert.equal(
+    await checkTarget(config, process.env, fetch, { requireTimeTravel }), version, "Cambió el Worker activo");
   await verifyVersion();
   const counts = inspect(action);
   if (phase === "migrate") {
-    const { bookmark } = JSON.parse(wrangler("time-travel", "info", "DB", "--json"));
-    assert.ok(typeof bookmark === "string" && /^[a-zA-Z0-9_-]+$/.test(bookmark), "Bookmark no disponible");
-    console.log("Time Travel disponible", new Date().toISOString(), "SHA-256", createHash("sha256").update(bookmark).digest("hex"));
-    await verifyVersion();
+    await verifyVersion(true);
     applyGoogle();
     assert.deepEqual(inspect("after-migration"), counts);
     await verifyVersion();
