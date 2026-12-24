@@ -4,12 +4,28 @@ import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFi
 import { dirname, resolve } from "node:path";
 import { fixtures } from "./fixtures.mjs";
 
-const d1Only = process.argv[2] === "--d1-only";
-const root = resolve(d1Only ? ".wrangler/validation-build" : ".wrangler/staging-build");
+const legacy = process.argv[2] === "--legacy";
+const d1Only = legacy || process.argv[2] === "--d1-only";
+const review = process.env.LOCAL_REVIEW === "1";
+const root = resolve(legacy ? ".wrangler/legacy-build" : review ? ".wrangler/review-build" :
+  d1Only ? ".wrangler/validation-build" : ".wrangler/staging-build");
 const read = file => readFileSync(file, "utf8");
-const config = JSON.parse(read(d1Only ? "validation/wrangler.json" : "staging/wrangler.json"));
+const previous = "9ad382470a1fe357e1f05c2a5d04210bcec56e57";
+if (legacy) {
+  execFileSync("git", ["diff", "--quiet", previous, "--", "package-lock.json", "astro.config.mjs", "tsconfig.json",
+    "src/Proposal.astro", "src/preview.css", "src/db/public.ts", "staging/preview.astro", "scripts/sync-viewer.mjs",
+    "../../tests/fixtures/baseline"]);
+}
+const source = path => legacy ? execFileSync("git", ["show", `${previous}:experiments/cloudflare-poc/${path}`],
+  { encoding: "utf8" }) : read(path);
+const config = JSON.parse(source(d1Only ? "validation/wrangler.json" : "staging/wrangler.json"));
 const [subdomain, database, ...extra] = process.argv.slice(d1Only ? 3 : 2);
 if (subdomain || database) {
+  if (d1Only && !legacy) {
+    assert.equal(subdomain, "luminarte");
+    assert.ok(/^[\w-]+\.apps\.googleusercontent\.com$/.test(process.env.GOOGLE_CLIENT_ID ?? ""), "Invalid client ID");
+    config.vars.GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
+  }
   assert.match(subdomain, /^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/);
   assert.match(database, /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
   assert.notEqual(database, JSON.parse(read("wrangler.jsonc")).d1_databases[0].database_id);
@@ -27,18 +43,20 @@ json("wrangler.json", config);
 json("package.json", { type: "module", private: true });
 for (const path of [
   "astro.config.mjs", "tsconfig.json", "src/Proposal.astro", "src/analytics.d.ts", "src/preview.css",
-  "src/reference", "src/db/public.ts", "src/auth/options.ts", "src/db/auth-schema.ts",
+  "src/reference", "src/db/public.ts",
   "public/logo.png", "public/logo.avif", "public/favicon.ico", "public/favicon.png",
   ...["three.module", "three.core", "model-viewer-module", "model-viewer-effects"].map(n => `public/vendor/${n}.min.js`),
   "migrations/0000_baseline.sql",
 ]) cpSync(path, `${root}/${path}`, { recursive: true });
-write("src/db/schema.ts", read("src/db/schema.ts").replace(/\/\/ Buzón[^]*?(?=const dates =)/, ""));
+for (const path of ["src/auth/options.ts", "src/db/auth-schema.ts"]) write(path, source(path));
+write("src/db/schema.ts", source("src/db/schema.ts").replace(/\/\/ Buzón[^]*?(?=const dates =)/, ""));
 write("src/pages/preview/[slug].astro", read("staging/preview.astro"));
 write("migrations/0001_auth.sql", read("migrations/0001_auth.sql")
   .replace(/--> statement-breakpoint\s*CREATE TABLE `mock_mail`[^;]+;/, ""));
 assert(!read(`${root}/migrations/0001_auth.sql`).includes("mock_mail"));
 if (d1Only) {
-  write("src/worker.ts", read("validation/worker.ts"));
+  if (!legacy) write("migrations/0003_google.sql", read("migrations/0003_google.sql"));
+  write("src/worker.ts", source("validation/worker.ts"));
   for (const name of ["lit.glb", "plain.glb", "test.mp4"]) {
     write(`public/examples/${name}`, readFileSync(`../../tests/fixtures/baseline/${name}`));
   }
@@ -86,6 +104,7 @@ for (const path of files("dist/server")) if (path.endsWith(".map")) rmSync(path)
 const modules = files("dist/server").filter(path => !path.endsWith("/wrangler.json"));
 for (const path of modules) {
   assert.match(path, /\.m?js$/);
+  assert.ok(!/node_modules\/kysely\/|KyselyDialect|class Kysely|new Kysely\(/.test(read(path)), "Kysely en bundle");
   writeFileSync(path, read(path).replace(/^\/\/# sourceMappingURL=.*$/gm, ""));
   assert.doesNotMatch(read(path), /mock_mail|synthetic-owner|test-users\.json|Fallo simulado|X-Poc-Worker|\/api\/health|\/api\/access\/|127\.0\.0\.1:8788/i);
   if (d1Only) assert.doesNotMatch(read(path), /MEDIA_PRIVATE|MEDIA_PUBLIC|STAGING_GATE|\/api\/media|synthetic-employee/);
@@ -95,4 +114,4 @@ const bytes = modules.reduce((total, path) => total + statSync(path).size, 0);
 const largest = Math.max(...assets.map(path => statSync(path).size));
 assert(bytes <= 64 * 1024 ** 2 && largest <= 25 * 1024 ** 2 && assets.length <= 20000);
 console.log({ modules: modules.length, bytes, assets: assets.length, largest });
-run("wrangler", "deploy", "--dry-run", "--config", file, "--outdir", "dry-run");
+if (!review) run("wrangler", "deploy", "--dry-run", "--config", file, "--outdir", "dry-run");

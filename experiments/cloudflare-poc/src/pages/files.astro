@@ -10,7 +10,7 @@ const user = await current(Astro.request);
 if (!user) return Astro.redirect("/login");
 Astro.response.headers.set("Cache-Control", privateHeaders["Cache-Control"]);
 const list = await drizzle(env.DB).select({ id: projects.id, slug: projects.slug }).from(projects).orderBy(projects.slug);
-const admin = ["admin", "owner"].includes(user.role);
+const admin = user.role === "admin";
 ---
 <Page title="Archivos de prueba">
   <p>{user.name} · {admin ? "Las cargas son privadas hasta que las publiques." : "Solo lectura."}</p>

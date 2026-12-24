@@ -38,7 +38,7 @@ await local(async (binding, env) => {
     await db.batch([
       db.insert(assets).values({
         id: existing?.id ?? randomUUID(), projectId: item.projectId, originalName, key, publicKey,
-        mime, size: bytes.length, sha256, position: item.position, uploadedBy: "synthetic-owner",
+        mime, size: bytes.length, sha256, position: item.position, uploadedBy: "synthetic-admin",
       }).onConflictDoNothing({ target: assets.id }),
       db.update(media).set({ key: `/media/${publicKey}` }).where(and(
         eq(media.revisionId, item.revisionId), eq(media.kind, item.kind), eq(media.position, item.position),

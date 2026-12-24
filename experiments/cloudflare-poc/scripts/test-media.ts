@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request } from "node:https";
 import type { IncomingHttpHeaders } from "node:http";
-import { credentials, expectStatus, login, users } from "./client.ts";
+import { makeSignature } from "better-auth/crypto";
 import { run } from "./https-server.ts";
 import { local } from "./local.ts";
 import { reconcile } from "./media-gc.ts";
@@ -18,6 +18,13 @@ const origin = "https://127.0.0.1:8788";
 const api = "/api/media";
 const project = "media-test";
 const sha = (body: Buffer) => createHash("sha256").update(body).digest("hex");
+const secret = crypto.randomUUID();
+async function fixtureSession(db: D1Database, role: string) {
+  const token = crypto.randomUUID();
+  await db.prepare("INSERT INTO session(id,token,user_id,expires_at,updated_at) VALUES(?,?,?,?,?)")
+    .bind(crypto.randomUUID(), token, `synthetic-${role}`, Date.now() + 3600000, Date.now()).run();
+  return `__Secure-better-auth.session_token=${encodeURIComponent(`${token}.${await makeSignature(token, secret)}`)}`;
+}
 let cookie = "";
 let employee = "";
 const stored = new Map<string, Asset>();
@@ -108,6 +115,8 @@ try {
   execFileSync("wrangler", ["d1", "migrations", "apply", "DB", "--local", "--persist-to", state]);
   await local(async db => {
     await setupUsers(db);
+    cookie = await fixtureSession(db, "admin");
+    employee = await fixtureSession(db, "employee");
     await db.batch([
       db.prepare("INSERT INTO projects(id,slug) VALUES (?, 'd1-media')").bind(project),
       db.prepare("INSERT INTO projects(id,slug) VALUES ('draft-only','no-publicado')"),
@@ -118,8 +127,6 @@ try {
     ]);
   }, `${state}/v3`);
   await run(async () => {
-    cookie = (await expectStatus(200, login, credentials(users[0]))).cookie;
-    employee = (await expectStatus(200, login, credentials(users[2]))).cookie;
     await http(200, "GET", "/files", undefined, { cookie });
     await http(401, "GET", api);
     const glb = samples.get("glb")!;
@@ -140,7 +147,7 @@ try {
       const file = await upload(name, bytes);
       assert.equal(file.originalName, name);
       assert.equal(file.position, 7);
-      assert.equal(file.uploadedBy, "synthetic-owner");
+      assert.equal(file.uploadedBy, "synthetic-admin");
       assert.equal(file.projectId, project);
       assert.equal(file.mime, format(name)?.mime);
       assert.ok(file.createdAt && !file.key.includes("sample") && !file.key.includes("d1-media"));
@@ -173,7 +180,7 @@ try {
       stored.set(`${mb}`, file);
       console.log("OK · MP4", mb, "MB, ida y vuelta");
     }
-  }, state);
+  }, state, secret);
   await local(async (_, env) => {
     const result = await reconcile(env, Date.now(), true);
     assert.equal(result.orphans.length, 1);
@@ -215,7 +222,7 @@ try {
       await http(404, "GET", path, undefined, { cookie });
     }
     console.log("OK · persistencia, retirada, reemplazo y borrado");
-  }, state);
+  }, state, secret);
   await local(async (db, env) => {
     assert.equal(await db.prepare("SELECT count(*) FROM assets").first("count(*)"), 0);
     for (const bucket of [env.MEDIA_PRIVATE, env.MEDIA_PUBLIC]) assert.equal((await bucket.list()).objects.length, 0);

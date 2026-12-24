@@ -1,5 +1,5 @@
 import { relations, sql } from "drizzle-orm";
-import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, index, uniqueIndex, check } from "drizzle-orm/sqlite-core";
 
 export const user = sqliteTable("user", {
   id: text("id").primaryKey(),
@@ -17,7 +17,8 @@ export const user = sqliteTable("user", {
     .$onUpdate(() => /* @__PURE__ */ new Date())
     .notNull(),
   role: text("role").default("employee").notNull(),
-});
+  status: text("status", { enum: ["pending", "active", "disabled"] }).default("disabled").notNull(),
+}, table => [check("access_status", sql`${table.status} in ('pending','active','disabled')`)]);
 
 export const session = sqliteTable(
   "session",
@@ -67,7 +68,11 @@ export const account = sqliteTable(
       .$onUpdate(() => /* @__PURE__ */ new Date())
       .notNull(),
   },
-  (table) => [index("account_userId_idx").on(table.userId)],
+  (table) => [
+    index("account_userId_idx").on(table.userId),
+    uniqueIndex("account_subject").on(table.providerId, table.accountId),
+    uniqueIndex("account_provider").on(table.userId, table.providerId),
+  ],
 );
 
 export const verification = sqliteTable(

@@ -1,41 +1,22 @@
-import { betterAuth } from "better-auth/minimal";
-import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { symmetricEncrypt } from "better-auth/crypto";
 import { env } from "cloudflare:workers";
-import { drizzle } from "drizzle-orm/d1";
-import * as schema from "../db/auth-schema";
-import { mailbox } from "../db/schema";
-import { options } from "./options";
+import { authorizedSession, createAuth } from "./options";
 import { authQueries } from "./queries";
 
 export const origin = "https://127.0.0.1:8788";
+export const privateHeaders = { "Cache-Control": "private, no-store" };
 
+// El laboratorio multimedia solo consume sesiones locales. OAuth se ensaya en validation/worker.ts.
 export function auth() {
-  const secret = env.BETTER_AUTH_SECRET;
-  if (!secret) throw new Error("Ejecuta npm run auth:setup");
-  const db = drizzle(env.DB, { logger: { logQuery() {
+  if (!env.BETTER_AUTH_SECRET) throw new Error("Ejecuta npm run auth:setup");
+  return createAuth(env.DB, origin, env.BETTER_AUTH_SECRET, undefined, () => {
     const stats = authQueries.getStore();
     if (stats) stats.count++;
-  } } });
-  return betterAuth({
-    ...options, secret, baseURL: origin, trustedOrigins: [origin],
-    database: drizzleAdapter(db, { provider: "sqlite", schema, transaction: false }),
-    emailAndPassword: {
-      ...options.emailAndPassword,
-      async sendResetPassword({ user, token }) {
-        const message = await symmetricEncrypt({ key: secret, data: token });
-        await db.insert(mailbox).values({ recipient: user.email, message })
-          .onConflictDoUpdate({ target: mailbox.recipient, set: { message } });
-      },
-    },
   });
 }
 
-export const privateHeaders = { "Cache-Control": "private, no-store" };
-
 export async function current(request: Request) {
-  const session = await auth().api.getSession({ headers: request.headers });
+  const session = await authorizedSession(auth(), env.DB, request.headers);
   if (!session) return null;
-  const { name, role } = session.user;
-  return { name, role };
+  const { id, name, role } = session.user;
+  return { id, name, role };
 }

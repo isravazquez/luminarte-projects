@@ -2,7 +2,7 @@ import type { APIRoute } from "astro";
 import { env } from "cloudflare:workers";
 import { and, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { auth, origin, privateHeaders } from "../../auth/server";
+import { current, origin, privateHeaders } from "../../auth/server";
 import { assets } from "../../db/media-schema";
 import { projects, revisions } from "../../db/schema";
 import { format, matches, validSize } from "../../media/formats";
@@ -17,10 +17,10 @@ export const ALL: APIRoute = async ({ request, url }) => {
   if (!reading && (request.headers.get("origin") !== origin || request.headers.get("sec-fetch-site") === "cross-site")) {
     return reply(403, "Origen no permitido.");
   }
-  const session = await auth().api.getSession({ headers: request.headers });
+  const session = await current(request);
   if (!session) return reply(401, "Inicia sesión.");
-  const { role, id: uploadedBy } = session.user;
-  const admin = role === "owner" || role === "admin";
+  const { role, id: uploadedBy } = session;
+  const admin = role === "admin";
   if (!admin && (role !== "employee" || !reading)) return reply(403, "Solo administradores.");
 
   const db = drizzle(env.DB);

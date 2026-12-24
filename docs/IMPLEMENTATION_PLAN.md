@@ -5,7 +5,7 @@ entregable valida la arquitectura antes de construir la administración definiti
 La [línea base](BASELINE.md) documenta el punto de partida. Aprobar el plan no equivale
 a haber superado las pruebas ni autoriza por sí solo recursos remotos.
 
-## Decisiones de entrega · actualización 1F.2A
+## Decisiones de entrega · actualización 1F.4B
 
 - El repositorio GitHub existente `isravazquez/luminarte-projects` es la fuente de
   verdad. GitHub Actions ejecutará CI y los despliegues de Cloudflare con el
@@ -22,8 +22,8 @@ a haber superado las pruebas ni autoriza por sí solo recursos remotos.
   apuntando a Vercel, que continúa en servicio hasta aprobar la migración.
   No añadir rutas ni dominios al Worker durante la validación. El cambio de
   tráfico y la retirada de `workers.dev` requieren una decisión posterior.
-- R2 y el panel se aplazan. Se probará Better Auth con un único operador
-  autorizado y sin registro público para medir CPU. Los ejemplos 3D públicos
+- R2 y el panel se aplazan. Se probará Better Auth Minimal con un administrador Google
+  preautorizado y sin registro público para medir CPU. Los ejemplos 3D públicos
   iniciales usan Static Assets. No introducir clientes ni históricos en esta
   validación. Antes de producción retirar ejemplos, revisar la base y autorizar
   explícitamente los siguientes cambios de esquema.
@@ -32,15 +32,15 @@ a haber superado las pruebas ni autoriza por sí solo recursos remotos.
 
 - Empezar sin importar proyectos anteriores. Previsión: 40 al mes, 480 al año,
   4 800 en diez años. Conservar indefinidamente las propuestas y sus URLs activas.
-- Tres cuentas administrativas individuales. Correo y contraseña, sin registro
-  público. Publicar y editar son operaciones distintas.
+- Cuentas individuales preautorizadas en D1. Solo Google OAuth/OIDC, sin contraseña
+  ni registro público. [Validación local 1F.4B](PHASE_1F_4B.md). Publicar y editar son operaciones distintas.
 - Astro estable, TypeScript estricto y panel propio. Conservar `/preview/{slug}`,
   marca, galería, modelo, Bloom, AR, WhatsApp, metadatos y eventos de analítica.
 - Workers Free y Static Assets, D1, Drizzle ORM, Drizzle Kit, Wrangler, Better Auth,
   R2 y respaldos externos en Synology. Objetivo: cero suscripciones fijas iniciales,
   no una garantía de coste cero por consumo.
 - Retirar Strapi, VPS y adaptador Vercel en las fases correspondientes. No incorporar
-  Supabase, Cloudflare Access, login con Google ni otro framework de UI.
+  Supabase, Cloudflare Access ni otro framework de UI.
 
 ## Orden y criterios de salida
 
@@ -78,14 +78,13 @@ tras la 8. El lanzamiento exige cerrar 10 y 11. Estimación global inicial: unas
 3. **Better Auth + Drizzle + D1.** Generar el esquema oficial de la versión y plugins
    seleccionados. Probar alta administrativa y rechazo del alta pública, login correcto
    e incorrecto, usuario desconocido o inactivo, expiración, logout, revocación,
-   permisos, cambio y recuperación de contraseña. Comprobar fallos parciales: D1
+   permisos, vinculación por `sub` y recuperación administrativa. Comprobar fallos parciales: D1
    no ofrece transacciones interactivas convencionales; `batch()` no sustituye
    automáticamente todas las operaciones de un adaptador.
-4. **CPU de contraseñas.** Medir por separado inicialización, generación y verificación
-   segura (correcta e incorrecta) y el flujo HTTP completo, incluidas sesión, cookies,
-   alta, cambio y recuperación. Usar datos sintéticos y las garantías completas de la
-   biblioteca. No reducir el coste de derivación, sustituirlo por hashes rápidos ni
-   confiar la verificación al cliente para entrar en Free.
+4. **CPU de Google OAuth.** El login por contraseña costó 94–113 ms de CPU al fallar y
+   102–183 ms al acertar. Se descarta. Medir inicio, callback inicial y posterior,
+   denegación, consulta de sesión, acceso y logout por separado con todas las
+   verificaciones activas. La viabilidad de Free requiere medición remota posterior.
 5. **CPU de SSR.** Contrastar HTML mínimo, layout, proyecto vacío, solo GLB, 5 fotos,
    10 fotos y 2 vídeos, 30 elementos, consultas D1, caché, lista de 25 y editor
    autenticado. Medir CPU, duración total, tamaño, consultas, filas y errores en frío
@@ -178,13 +177,13 @@ pendientes, eventos por proyecto y fecha y sesiones según Better Auth. Validar 
 revisiones y objetos pertenecen al proyecto. Detectar escrituras concurrentes con
 `edit_version`. Derivar estado de las referencias, no duplicarlo en otra columna.
 
-- **Acceso:** propietario gestiona usuarios, roles y revocación ajena. Administrador
-  publica, despublica, archiva y restaura. Editor crea, edita, sube y revisa borradores.
-  Todos gestionan su contraseña. Alta inicial del propietario por mecanismo autorizado
-  de un solo uso, sin endpoint público permanente. Proteger al último propietario.
-  Cookies seguras, orígenes restringidos, protección CSRF, límites de intentos,
-  autorización en middleware y en cada operación de servidor. Correo transaccional
-  pendiente de selección: recuperación genérica, temporal, de un uso y con revocación.
+- **Acceso:** `admin` gestiona cuentas y revocación; `employee` carece de operaciones
+  administrativas. Preautorizar correo en D1; tras validar la identidad de Google
+  vincular un único `sub` al UUID interno. Ni el correo ni el rol se aceptan del cliente.
+  Proteger cada petición por sesión, estado y rol. Mantener cookies seguras, CSRF,
+  origen exacto y límites de intentos. En 1F.4D diseñar transferencia sin perder
+  historial, desactivación con revocación y protección atómica del último administrador
+  activo vinculado. Sin endpoint de alta inicial ni excepción permanente de administrador.
 - **Panel:** reutilizar de Masgrafix la estructura de navegación, formularios,
   listado, mensajes y patrón de subida. No reutilizar sesión compartida, credenciales,
   cliente Supabase, arrays JSONB ni subida binaria por servidor. Generar slug normalizado,
@@ -219,7 +218,7 @@ revisiones y objetos pertenecen al proyecto. Detectar escrituras concurrentes co
   de aprobar R2, activar su suscripción, asignar los bindings de medios privados
   y publicados y configurar HTTPS, CORS, caché, observabilidad y alertas.
   Configurar `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, `R2_ACCOUNT_ID`,
-  `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `MEDIA_BASE_URL` y correo. Secretos
+  `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `MEDIA_BASE_URL`, `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`. Secretos
   solo en servidor. Conservar IDs públicos opcionales de GA4 y Clarity únicamente
   para la experiencia pública. Validar red real y AR física antes del lanzamiento.
 - **Synology:** confirmar modelo y DSM. El NAS inicia conexiones salientes con permisos

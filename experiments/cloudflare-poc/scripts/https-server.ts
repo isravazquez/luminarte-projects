@@ -3,8 +3,9 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 
 // Detener cada instancia antes de abrir D1 desde el proceso de prueba.
-export async function run(fn: () => Promise<void>, state?: string) {
+export async function run(fn: () => Promise<void>, state?: string, secret?: string) {
   const server = spawn("wrangler", ["dev", "--local", "--ip", "127.0.0.1", "--port", "8788",
+    ...(secret ? ["--var", `BETTER_AUTH_SECRET:${secret}`] : []),
     ...(state ? ["--persist-to", state] : []),
     "--local-protocol", "https", "--upstream-protocol", "https"], { stdio: ["ignore", "pipe", "inherit"] });
   const exit = once(server, "exit");

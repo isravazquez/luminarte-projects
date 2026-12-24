@@ -6,8 +6,8 @@
   "workers_dev": true,
   "preview_urls": false,
   "observability": { "enabled": true, "redact_query_string": true, "logs": { "enabled": true, "invocation_logs": true, "head_sampling_rate": 1 } },
-  "secrets": { "required": ["VALIDATION_AUTH_SECRET", "VALIDATION_GATE"] },
-  "vars": { "VALIDATION_ORIGIN": "https://luminarte-projects.invalid" },
+  "secrets": { "required": ["VALIDATION_AUTH_SECRET", "VALIDATION_GATE", "GOOGLE_CLIENT_SECRET"] },
+  "vars": { "VALIDATION_ORIGIN": "https://luminarte-projects.invalid", "GOOGLE_CLIENT_ID": "offline.apps.googleusercontent.com" },
   "assets": { "binding": "ASSETS", "directory": "./dist/client", "run_worker_first": false },
   "d1_databases": [{
     "binding": "DB",

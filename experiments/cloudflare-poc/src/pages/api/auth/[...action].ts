@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 import { auth, origin, privateHeaders } from "../../../auth/server";
 
-const actions = new Set(["sign-in/email", "sign-out", "request-password-reset", "reset-password"]);
+const actions = new Set(["sign-out"]);
 
 export const POST: APIRoute = async ({ request, params }) => {
   const action = params.action ?? "";

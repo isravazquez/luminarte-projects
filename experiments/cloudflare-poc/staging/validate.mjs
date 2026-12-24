@@ -6,7 +6,7 @@ import { AwsClient } from "aws4fetch";
 import { chromium } from "playwright";
 
 const mode = process.argv[2];
-if (!["--remote-web", "--remote-auth", "--remote-put"].includes(mode)) throw new Error("Falta modo remoto explícito");
+if (!["--remote-web", "--remote-put"].includes(mode)) throw new Error("Falta modo remoto explícito");
 const read = file => JSON.parse(readFileSync(`.wrangler/staging-build/${file}`, "utf8"));
 const origin = read("dist/server/wrangler.json").vars.STAGING_ORIGIN;
 assert.match(origin, /^https:\/\/luminarte-projects-staging\.[a-z0-9-]+\.workers\.dev$/);
@@ -36,20 +36,6 @@ async function web() {
     assert.equal(part.headers.get("content-range"), `bytes 0-15/${item.size}`);
     assert.equal(digest(new Uint8Array(await (await request(path)).arrayBuffer())), item.sha);
   }
-}
-
-async function login() {
-  const { email, password, gate } = credentials();
-  const headers = { origin, "content-type": "application/json", "X-Staging-Secret": gate };
-  const signed = await request("/api/auth/sign-in/email", {
-    method: "POST", headers, body: JSON.stringify({ email, password }),
-  });
-  console.log("login", signed.status);
-  assert.equal(signed.status, 200);
-  headers.cookie = signed.headers.getSetCookie().map(c => c.split(";")[0]).join("; ");
-  assert.equal((await request("/api/auth/session", { headers })).status, 204);
-  assert.equal((await request("/api/auth/sign-out", { method: "POST", headers, body: "{}" })).status, 200);
-  assert.equal((await request("/api/auth/session", { headers })).status, 401);
 }
 
 async function upload() {
@@ -94,7 +80,6 @@ async function upload() {
 
 try {
   if (mode === "--remote-web") await web();
-  if (mode === "--remote-auth") await login();
   if (mode === "--remote-put") await upload();
   console.log("OK", mode);
 } catch {
