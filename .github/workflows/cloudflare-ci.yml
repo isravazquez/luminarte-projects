@@ -4,7 +4,16 @@ on:
   pull_request:
     paths:
       - 'experiments/cloudflare-poc/**'
-      - 'tests/fixtures/baseline/**'
+      - 'src/**'
+      - 'public/**'
+      - 'tests/**'
+      - 'migrations/**'
+      - 'scripts/sync-viewer.mjs'
+      - 'package*.json'
+      - 'astro.config.mjs'
+      - 'drizzle.config.ts'
+      - 'tsconfig.json'
+      - 'wrangler.jsonc'
       - '.github/workflows/cloudflare-*.yml'
   push:
     branches: [refactor/cloudflare]
@@ -61,3 +70,64 @@ jobs:
           node validation/test.mjs --snapshot
           node staging/prepare.mjs --legacy
           node validation/test.mjs --legacy
+
+  projects:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+      WRANGLER_SEND_METRICS: 'false'
+      WRANGLER_HIDE_BANNER: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Compare the full push or PR, including changes before the last commit.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Clean install and verify 3D distributions
+        run: |
+          npm ci --no-audit --no-fund
+          npm run sync:model-viewer
+          git diff --exit-code --stat -- public/vendor
+      - name: Astro, TypeScript and production build
+        run: |
+          npm run check
+          npm run build
+      - name: Proposal contract
+        run: npm run test:content
+      - name: Disposable D1 migrations, integrity, atomicity and concurrent edits
+        run: npm run test:db
+      - name: Nine public proposals on the local production build
+        run: |
+          node tests/fixtures/baseline/server.mjs &
+          fixtures=$!
+          setsid npm run preview &
+          preview=$!
+          trap 'kill -- "$fixtures" "-$preview" 2>/dev/null || true' EXIT
+          for url in http://127.0.0.1:4319/api/projects http://127.0.0.1:8787/; do
+            curl -fsS --retry-connrefused --retry 30 --retry-delay 1 --max-time 5 "$url" -o /dev/null
+          done
+          npm run test:public
+      - name: Detect D1 schema and editorial changes
+        id: scope
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$BASE" =~ ^0+$ ]]; then BASE=$(git hash-object -t tree /dev/null); fi
+          changes=$(git diff --name-only "$BASE" HEAD -- src/lib/db/ migrations/ drizzle.config.ts tests/scale/)
+          if [[ -n "$changes" ]]; then
+            echo 'scale=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Local D1 scale (5k, 10k, 20k)
+        if: steps.scope.outputs.scale == 'true'
+        run: |
+          node tests/fixtures/baseline/server.mjs &
+          fixtures=$!
+          trap 'kill "$fixtures" 2>/dev/null || true' EXIT
+          curl -fsS --retry-connrefused --retry 30 --retry-delay 1 --max-time 5 http://127.0.0.1:4319/api/projects -o /dev/null
+          node tests/scale/run.mjs
