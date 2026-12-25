@@ -123,7 +123,11 @@ export async function exercise(mf, db, origin, gate, google, restart, measure) {
   }
   async function close(signed) {
     const result = await measure("logout", () => check(303, logout, signed, ""));
-    assert.ok(result.headers.getSetCookie().some(c => /session_token=.*Max-Age=0/i.test(c)));
+    for (const name of ["__Secure-better-auth.session_token=", "__Host-validation="]) {
+      const cleared = result.headers.getSetCookie().find(c => c.startsWith(name));
+      assert.ok(cleared && /Max-Age=0/i.test(cleared));
+      secure(cleared);
+    }
     await check(401, session, signed);
     await check(401, "/protected", signed);
   }
@@ -164,6 +168,30 @@ export async function exercise(mf, db, origin, gate, google, restart, measure) {
   await check(503, logout, admin, "");
   await check(204, session, admin);
   await run("DROP TRIGGER fail_logout");
+  // SQLite puede informar éxito sin eliminar la fila. La cookie debe seguir
+  // disponible para reintentar y nunca se debe anunciar una revocación falsa.
+  await run("CREATE TRIGGER skip_logout BEFORE DELETE ON session BEGIN SELECT RAISE(IGNORE); END");
+  const skipped = await check(503, logout, admin, "");
+  assert.ok(!skipped.headers.has("set-cookie") && !skipped.headers.has("location"));
+  await check(204, session, admin);
+  await run("DROP TRIGGER skip_logout");
+  const other = await login();
+  const forged = other.replace(/(session_token=[^.]+\.)./, (_, prefix) =>
+    prefix + (other.includes(`${prefix}A`) ? "B" : "A"));
+  assert.ok(forged !== other);
+  await check(303, logout, forged, "");
+  await check(204, session, other);
+  await run("UPDATE rate_limit SET count=10000, last_request=?", Date.now());
+  await check(429, logout, other, "");
+  await check(204, session, other);
+  ip++;
+  await check(404, logout, other, "", { "sec-fetch-site": "cross-site" });
+  await check(404, logout, other, "unexpected=1");
+  await check(204, session, other);
+  await close(other);
+  await check(303, logout, other, "");
+  assert.equal(await count("session"), 1);
+  await check(204, session, admin);
   await close(admin);
   assert.equal(await count("session"), 0);
   await check(403, ...await begin({ sub: "20002" }));

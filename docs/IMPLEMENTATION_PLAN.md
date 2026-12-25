@@ -5,7 +5,12 @@ entregable valida la arquitectura antes de construir la administración definiti
 La [línea base](BASELINE.md) documenta el punto de partida. Aprobar el plan no equivale
 a haber superado las pruebas ni autoriza por sí solo recursos remotos.
 
-## Decisiones de entrega · actualización 1F.4B
+## Decisiones de entrega · cierre de 1F.4E-B
+
+[Resultados, riesgo aceptado y criterios de revisión de Workers Free](DECISION_1F_4E.md).
+Autenticación validada funcionalmente en la PoC. Se mantiene Free durante el
+desarrollo experimental; su viabilidad definitiva sigue pendiente. Optimización
+de autenticación suspendida. Próxima entrega propuesta: E2, fases 2 y 3.
 
 - El repositorio GitHub existente `isravazquez/luminarte-projects` es la fuente de
   verdad. GitHub Actions ejecutará CI y los despliegues de Cloudflare con el
@@ -22,8 +27,8 @@ a haber superado las pruebas ni autoriza por sí solo recursos remotos.
   apuntando a Vercel, que continúa en servicio hasta aprobar la migración.
   No añadir rutas ni dominios al Worker durante la validación. El cambio de
   tráfico y la retirada de `workers.dev` requieren una decisión posterior.
-- R2 y el panel se aplazan. Se probará Better Auth Minimal con un administrador Google
-  preautorizado y sin registro público para medir CPU. Los ejemplos 3D públicos
+- R2 remoto y el panel siguen pendientes. Se probó Better Auth Minimal con un
+  administrador Google preautorizado y sin registro público. Los ejemplos 3D públicos
   iniciales usan Static Assets. No introducir clientes ni históricos en esta
   validación. Antes de producción retirar ejemplos, revisar la base y autorizar
   explícitamente los siguientes cambios de esquema.
@@ -111,13 +116,12 @@ lista y sesión, 30–50 por tipo de login, 10–20 por alta y cambio, 50 autori
 de subida. Respetar límites de intentos. Informar mediana, p95, p99 solo si la muestra
 es representativa, máximo, errores y latencia. Ampliar la muestra cuando sea preciso.
 
-**Decisión E1:** reconfirmar los límites Free (referencia: 10 ms de CPU/invocación,
+**Objetivos de validación antes del lanzamiento:** reconfirmar los límites Free (referencia: 10 ms de CPU/invocación,
 128 MB, 100 000 solicitudes dinámicas/día). Objetivos p95: público ≤5 ms,
 panel ≤7 ms, autenticación habitual ≤8 ms; p99 con margen bajo el límite y sin
 fallos reproducibles. Si falla SSR, revisar importaciones, consultas, caché y
-precomputación al publicar sin perder metadatos sociales. Si falla el login, aislar el
-coste y comprobar implementaciones compatibles igual de seguras. Si persiste, presentar
-Workers Paid o ejecución externa de autenticación para decisión explícita. Ante
+precomputación al publicar sin perder metadatos sociales. Para incidencias de login,
+seguir los [criterios de revisión operativa](DECISION_1F_4E.md). Ante
 incompatibilidad de D1, revisar adaptador y operaciones. No cambiar automáticamente
 arquitectura, cuotas ni mecanismos de autenticación.
 
@@ -133,7 +137,7 @@ src/lib/db/                          client y schema/{auth,projects,assets,index
 src/lib/projects/                    queries, service, publishing, slug, types
 src/lib/storage/                     r2, uploads, validation, urls
 src/pages/preview/[slug].astro       lectura de la versión publicada
-src/pages/admin/                     login, forgot-password, reset-password, account
+src/pages/admin/                     login Google, account
 src/pages/admin/users/               index, new
 src/pages/admin/projects/            index, new, [id]/{edit,preview}
 src/pages/api/auth/[...all].ts       Better Auth

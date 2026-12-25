@@ -37,6 +37,9 @@ export async function measure(label, operation) {
 export function report() {
   for (const [label, rows] of samples) {
     const values = rows.slice(-25);
+    if (process.env.LOCAL_VARIANT && process.argv.includes("--series")) {
+      console.log("SERIES", JSON.stringify({ label, values }));
+    }
     const percentile = (i, p) => values.map(row => row[i]).sort((a,b) => a-b)[Math.ceil(p * values.length)-1].toFixed(2);
     console.log(label, values.length, "CPU p50/p95 ms", percentile(0,.5), percentile(0,.95), "wall p50/p95 ms", percentile(1,.5), percentile(1,.95));
   }

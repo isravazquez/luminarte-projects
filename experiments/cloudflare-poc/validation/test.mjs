@@ -9,7 +9,9 @@ import { verifyHttp } from "./http.mjs";
 
 const legacy = process.argv.includes("--legacy");
 const snapshot = legacy || process.argv.includes("--snapshot");
-const root = resolve(legacy ? ".wrangler/legacy-build" :
+const variant = process.env.LOCAL_VARIANT;
+if (variant) assert.ok(snapshot && !legacy && /^V[0-3]$/.test(variant));
+const root = resolve(variant ? `.wrangler/experiment-${variant}` : legacy ? ".wrangler/legacy-build" :
   process.env.LOCAL_REVIEW === "1" ? ".wrangler/review-build" : ".wrangler/validation-build");
 const server = `${root}/dist/server`;
 const config = JSON.parse(readFileSync(`${server}/wrangler.json`, "utf8"));
