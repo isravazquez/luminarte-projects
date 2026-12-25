@@ -1,22 +1,37 @@
 {
   "name": "luminarte-projects",
+  "private": true,
   "type": "module",
   "version": "0.0.1",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
-    "dev": "astro dev",
+    "dev": "astro dev --host 127.0.0.1",
+    "check": "wrangler types && astro check && tsc --noEmit",
     "build": "astro build",
-    "preview": "astro preview",
+    "preview": "wrangler dev --local --ip 127.0.0.1 --port 8787",
     "astro": "astro",
-    "sync:model-viewer": "cp node_modules/@google/model-viewer/dist/model-viewer.min.js public/vendor/model-viewer.min.js && cp node_modules/@google/model-viewer/dist/model-viewer.min.js.map public/vendor/model-viewer.min.js.map && cp node_modules/@google/model-viewer/dist/model-viewer-module.min.js public/vendor/model-viewer-module.min.js && cp node_modules/@google/model-viewer/dist/model-viewer-module.min.js.map public/vendor/model-viewer-module.min.js.map && cp node_modules/three/build/three.module.min.js public/vendor/three.module.min.js && cp node_modules/three/build/three.core.min.js public/vendor/three.core.min.js && cp node_modules/@google/model-viewer-effects/dist/model-viewer-effects.min.js public/vendor/model-viewer-effects.min.js && cp node_modules/@google/model-viewer-effects/dist/model-viewer-effects.min.js.map public/vendor/model-viewer-effects.min.js.map"
+    "fixtures": "node tests/fixtures/baseline/server.mjs",
+    "test:content": "node --test tests/content.test.mjs",
+    "test:public": "node tests/public.mjs",
+    "sync:model-viewer": "node scripts/sync-viewer.mjs"
   },
   "dependencies": {
-    "@fontsource/montserrat": "^5.2.8",
-    "@google/model-viewer": "^4.1.0",
-    "@tailwindcss/vite": "^4.1.18",
-    "astro": "^5.16.15",
-    "tailwindcss": "^4.1.18"
+    "@astrojs/cloudflare": "14.4.11",
+    "@fontsource/montserrat": "5.2.8",
+    "@google/model-viewer": "4.1.0",
+    "@google/model-viewer-effects": "1.5.0",
+    "@tailwindcss/vite": "4.3.5",
+    "astro": "7.5.3",
+    "postprocessing": "6.37.2",
+    "tailwindcss": "4.3.5",
+    "three": "0.172.0"
   },
   "devDependencies": {
-    "@astrojs/vercel": "^9.0.4"
+    "@astrojs/check": "0.9.12",
+    "@types/node": "24.19.5",
+    "typescript": "6.0.3",
+    "wrangler": "4.175.0"
   }
 }

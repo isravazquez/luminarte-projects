@@ -1,0 +1,9 @@
+/** Datos de una sola revisión. Las URLs están resueltas y en orden de presentación. */
+export interface Proposal {
+  slug: string;
+  name: string | null;
+  description: string | null;
+  model: string | null;
+  images: readonly string[];
+  videos: readonly string[];
+}

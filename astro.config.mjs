@@ -1,23 +1,15 @@
 import { defineConfig } from "astro/config";
-import vercel from "@astrojs/vercel/serverless";
+import cloudflare from "@astrojs/cloudflare";
 import tailwindcss from "@tailwindcss/vite";
-import path from "node:path";
 
 export default defineConfig({
   output: "server",
-  adapter: vercel(),
+  adapter: cloudflare({ imageService: "passthrough" }),
+  session: false,
   devToolbar: {
     enabled: false,
   },
   vite: {
     plugins: [tailwindcss()],
-    resolve: {
-      alias: {
-        "@": path.resolve("./src"),
-        "@lib": path.resolve("./src/lib"),
-        "@layouts": path.resolve("./src/layouts"),
-        "@components": path.resolve("./src/components"),
-      },
-    },
   },
 });

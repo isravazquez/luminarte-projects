@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+
+// npm run fixtures + npm run dev / npm run preview, en terminales separadas.
+const mode = process.argv[2] ?? "preview";
+assert.ok(["dev", "preview"].includes(mode));
+const origin = `http://127.0.0.1:${mode === "dev" ? 4321 : 8787}`;
+const media = "http://127.0.0.1:4319";
+const robots = "noindex, nofollow, noarchive";
+async function get(path, status = 200) {
+  const response = await fetch(origin + path, { redirect: "manual" });
+  assert.equal(response.status, status, `${path}: HTTP ${response.status}`);
+  return response;
+}
+
+assert.match(await (await get("/")).text(), /Propuestas visuales para revisión/);
+assert.match(await (await get("/ruta-inexistente", 404)).text(), /Página no encontrada/);
+await get("/preview/missing", 404);
+const failure = await get("/preview/error", 502);
+assert.equal(await failure.text(), "Error al cargar la propuesta. Intenta de nuevo en unos minutos.");
+
+for (const [slug, model, photos, videos] of [
+  ["solo-modelo", "lit", 0, 0],
+  ["luminoso", "lit", 1, 0],
+  ["fotos", null, 3, 0],
+  ["video", null, 0, 1],
+  ["completo", "lit", 2, 1],
+  ["vacio", null, 0, 0],
+  ["texto", null, 0, 0],
+  ["galeria", null, 30, 1],
+  ["sin-emision", "plain", 0, 0],
+]) {
+  const path = `/preview/${slug}`;
+  const response = await get(path);
+  assert.equal(response.headers.get("x-robots-tag"), robots);
+  assert.equal(response.headers.get("cache-control"), "public, max-age=0, s-maxage=120, stale-while-revalidate=300");
+  const html = await response.text();
+  const cover = photos ? `${media}/image-1.svg` : `${origin}/favicon.png`;
+  for (const expected of [
+    `Propuesta LU · ${slug}</h1>`, `name="robots" content="${robots}"`,
+    `rel="canonical" href="${origin}${path}"`, `property="og:url" content="${origin}${path}"`,
+    `property="og:image" content="${cover}"`, `name="twitter:image" content="${cover}"`,
+    `data-share-url="${origin}${path}"`, `data-project-slug="${slug}"`,
+    `property="og:title" content="Propuesta | Propuesta LU · ${slug} | LuminArte"`,
+    'data-whatsapp-intent="changes"', 'data-whatsapp-intent="approve"',
+  ]) assert.ok(html.includes(expected), `${slug}: ${expected}`);
+  const summary = html.match(/<meta name="description" content="([^"]+)"/)?.[1];
+  assert.ok(summary && summary.length <= 180);
+  if (slug === "texto") {
+    assert.equal(summary.length, 180);
+    assert.ok(html.includes("posición.\nDetalle de montaje:"));
+  }
+  if (slug === "vacio") assert.ok(summary.startsWith("Revisa la propuesta de Propuesta LU · vacio"));
+  assert.ok(!html.includes(`local-${slug}`), "Identificador de la fuente en el HTML");
+  if (videos) assert.ok(html.includes(`data-gallery-poster="${photos ? cover : "/favicon.png"}"`));
+
+  const items = Array.from({ length: photos }, (_, i) => `${media}/image-${i + 1}.svg`);
+  if (videos) items.push(`${media}/test.mp4`);
+  assert.deepEqual(Array.from(html.matchAll(/data-gallery-src="([^"]+)"/g), m => m[1]), items);
+  for (const file of ["model-viewer-module.min.js", "model-viewer-effects.min.js", "three.module.min.js"]) {
+    assert.equal(html.includes(`/vendor/${file}`), Boolean(model), `${slug}: ${file}`);
+  }
+  if (model) {
+    assert.ok(html.includes(`src="${media}/${model}.glb"`));
+    assert.match(html, /<model-viewer\b[^>]*\bar\b[^>]*ar-modes="scene-viewer quick-look"[^>]*ar-placement="wall"/);
+    assert.match(html, /<selective-bloom-effect\b[^>]*strength="0.9"[^>]*radius="0.35"[^>]*threshold="0.16"/);
+  } else {
+    assert.ok(!html.includes("<model-viewer") && html.includes("Modelo 3D no disponible"));
+  }
+  console.log(`OK ${slug}`);
+}
+
+for (const file of readdirSync("public/vendor")) {
+  const res = await get(`/vendor/${file}`);
+  assert.ok(Buffer.from(await res.arrayBuffer()).equals(readFileSync(`public/vendor/${file}`)), file);
+}
+for (const file of ["favicon.png", "favicon.ico", "logo.png", "logo.avif"]) await get(`/${file}`);
+if (mode === "preview") {
+  const assets = readdirSync("dist/client/_astro");
+  const styles = assets.filter(name => name.endsWith(".css"));
+  const fonts = assets.filter(name => /^montserrat-latin-\d+-normal\..*\.woff2$/.test(name));
+  assert.ok(styles.length && fonts.length >= 4);
+  for (const file of [...styles, ...fonts]) {
+    const res = await get(`/_astro/${file}`);
+    assert.ok(Buffer.from(await res.arrayBuffer()).equals(readFileSync(`dist/client/_astro/${file}`)), file);
+  }
+}
+console.log(`OK ${mode}: rutas, errores, metadatos, multimedia y estáticos`);

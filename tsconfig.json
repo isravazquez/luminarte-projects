@@ -1,5 +1,14 @@
 {
   "extends": "astro/tsconfigs/strict",
-  "include": [".astro/types.d.ts", "**/*"],
-  "exclude": ["dist"]
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./src/*"],
+      "@lib/*": ["./src/lib/*"],
+      "@layouts/*": ["./src/layouts/*"],
+      "@components/*": ["./src/components/*"]
+    }
+  },
+  "include": [".astro/types.d.ts", "worker-configuration.d.ts", "src/**/*"],
+  // Copia local ajena al componente Footer.astro utilizado por la aplicación.
+  "exclude": ["dist", "experiments", "src/components/Footer.ts"]
 }

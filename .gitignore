@@ -3,6 +3,9 @@ dist/
 .vercel/
 # generated types
 .astro/
+/.wrangler/
+/worker-configuration.d.ts
+/.dev.vars*
 
 # dependencies
 node_modules/
