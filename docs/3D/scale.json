@@ -1,0 +1,1370 @@
+[
+  {
+    "count": 5000,
+    "bytes": 140402688,
+    "indexes": 77012992,
+    "pages": [
+      {
+        "name": "revision_assets",
+        "type": "table",
+        "bytes": 22802432
+      },
+      {
+        "name": "assets",
+        "type": "table",
+        "bytes": 20533248
+      },
+      {
+        "name": "sqlite_autoindex_revision_assets_1",
+        "type": "index",
+        "bytes": 15527936
+      },
+      {
+        "name": "asset_references",
+        "type": "index",
+        "bytes": 15147008
+      },
+      {
+        "name": "project_revisions",
+        "type": "table",
+        "bytes": 12460032
+      },
+      {
+        "name": "revision_order",
+        "type": "index",
+        "bytes": 9711616
+      },
+      {
+        "name": "project_events",
+        "type": "table",
+        "bytes": 6623232
+      },
+      {
+        "name": "asset_content",
+        "type": "index",
+        "bytes": 6623232
+      },
+      {
+        "name": "assets_storage_key_unique",
+        "type": "index",
+        "bytes": 6266880
+      },
+      {
+        "name": "assets_recent",
+        "type": "index",
+        "bytes": 5144576
+      },
+      {
+        "name": "asset_owner_kind",
+        "type": "index",
+        "bytes": 5013504
+      },
+      {
+        "name": "events_recent",
+        "type": "index",
+        "bytes": 3117056
+      },
+      {
+        "name": "assets_public_key_unique",
+        "type": "index",
+        "bytes": 3059712
+      },
+      {
+        "name": "sqlite_autoindex_assets_1",
+        "type": "index",
+        "bytes": 2498560
+      },
+      {
+        "name": "revision_owner",
+        "type": "index",
+        "bytes": 1835008
+      },
+      {
+        "name": "revision_number",
+        "type": "index",
+        "bytes": 1056768
+      },
+      {
+        "name": "sqlite_autoindex_project_revisions_1",
+        "type": "index",
+        "bytes": 1011712
+      },
+      {
+        "name": "projects",
+        "type": "table",
+        "bytes": 917504
+      },
+      {
+        "name": "revision_published",
+        "type": "index",
+        "bytes": 253952
+      },
+      {
+        "name": "projects_recent",
+        "type": "index",
+        "bytes": 253952
+      },
+      {
+        "name": "sqlite_autoindex_projects_1",
+        "type": "index",
+        "bytes": 241664
+      },
+      {
+        "name": "projects_slug_unique",
+        "type": "index",
+        "bytes": 155648
+      },
+      {
+        "name": "projects_archived",
+        "type": "index",
+        "bytes": 32768
+      },
+      {
+        "name": "sqlite_schema",
+        "type": "internal",
+        "bytes": 24576
+      },
+      {
+        "name": "verification_identifier_idx",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "verification",
+        "type": "table",
+        "bytes": 4096
+      },
+      {
+        "name": "user_email_unique",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "user",
+        "type": "table",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_sequence",
+        "type": "table",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_autoindex_verification_1",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_autoindex_user_1",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_autoindex_session_1",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_autoindex_rate_limit_1",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_autoindex_d1_migrations_1",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_autoindex_account_1",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "session_userId_idx",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "session_token_unique",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "session",
+        "type": "table",
+        "bytes": 4096
+      },
+      {
+        "name": "revision_draft",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "rate_limit_key_unique",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "rate_limit",
+        "type": "table",
+        "bytes": 4096
+      },
+      {
+        "name": "d1_migrations",
+        "type": "table",
+        "bytes": 4096
+      },
+      {
+        "name": "account_userId_idx",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "account_subject",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "account_provider",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "account",
+        "type": "table",
+        "bytes": 4096
+      }
+    ],
+    "samples": 20,
+    "summary": {
+      "exact": {
+        "reads": 1,
+        "writes": 0,
+        "p50": 4.912,
+        "p95": 7.543
+      },
+      "prefix": {
+        "reads": 25,
+        "writes": 0,
+        "p50": 4.792,
+        "p95": 5.761
+      },
+      "substring": {
+        "reads": 5000,
+        "writes": 0,
+        "p50": 4.586,
+        "p95": 5.442
+      },
+      "recent": {
+        "reads": 50,
+        "writes": 0,
+        "p50": 4.534,
+        "p95": 5.063
+      },
+      "archived": {
+        "reads": 50,
+        "writes": 0,
+        "p50": 4.372,
+        "p95": 7.333
+      },
+      "name": {
+        "reads": 9000,
+        "writes": 0,
+        "p50": 7.629,
+        "p95": 8.957
+      },
+      "offset": {
+        "reads": 8050,
+        "writes": 0,
+        "p50": 5.408,
+        "p95": 6.467
+      },
+      "cursor": {
+        "reads": 51,
+        "writes": 0,
+        "p50": 4.053,
+        "p95": 5.107
+      },
+      "history": {
+        "reads": 5,
+        "writes": 0,
+        "p50": 3.879,
+        "p95": 4.708
+      },
+      "events": {
+        "reads": 12,
+        "writes": 0,
+        "p50": 3.462,
+        "p95": 4.282
+      },
+      "public": {
+        "reads": 19,
+        "writes": 0,
+        "p50": 4.084,
+        "p95": 5.899
+      },
+      "missing": {
+        "reads": 0,
+        "writes": 0,
+        "p50": 3.619,
+        "p95": 4.693
+      },
+      "archivedPublic": {
+        "reads": 19,
+        "writes": 0,
+        "p50": 4.29,
+        "p95": 16.725
+      },
+      "create": {
+        "reads": 12,
+        "writes": 13,
+        "p50": 14.06,
+        "p95": 24.765
+      },
+      "tenAssets": {
+        "reads": 20,
+        "writes": 70,
+        "p50": 16.452,
+        "p95": 30.806
+      },
+      "firstSave": {
+        "reads": 55,
+        "writes": 36,
+        "p50": 14.555,
+        "p95": 20.47
+      },
+      "publish": {
+        "reads": 32,
+        "writes": 7,
+        "p50": 13.745,
+        "p95": 18.986
+      },
+      "draft": {
+        "reads": 59,
+        "writes": 42,
+        "p50": 14.27,
+        "p95": 20.422
+      },
+      "save": {
+        "reads": 96,
+        "writes": 44,
+        "p50": 13.363,
+        "p95": 18.813
+      },
+      "republish": {
+        "reads": 34,
+        "writes": 8,
+        "p50": 13.764,
+        "p95": 18.145
+      },
+      "restore": {
+        "reads": 62,
+        "writes": 42,
+        "p50": 15.942,
+        "p95": 23.865
+      },
+      "discard": {
+        "reads": 88,
+        "writes": 15,
+        "p50": 15.277,
+        "p95": 20.18
+      },
+      "archive": {
+        "reads": 10,
+        "writes": 5,
+        "p50": 9.31,
+        "p95": 11.775
+      },
+      "unarchive": {
+        "reads": 8,
+        "writes": 5,
+        "p50": 7.845,
+        "p95": 12.492
+      },
+      "unpublish": {
+        "reads": 12,
+        "writes": 6,
+        "p50": 10.453,
+        "p95": 14.585
+      }
+    },
+    "equivalence": {
+      "solo-modelo": 5,
+      "luminoso": 7,
+      "fotos": 9,
+      "video": 5,
+      "completo": 11,
+      "vacio": 2,
+      "texto": 2,
+      "galeria": 65,
+      "sin-emision": 5
+    },
+    "plans": {
+      "exact": [
+        "SEARCH projects USING INDEX projects_slug_unique (slug=?)"
+      ],
+      "prefix": [
+        "SEARCH projects USING COVERING INDEX projects_slug_unique (slug>? AND slug<?)"
+      ],
+      "substring": [
+        "SCAN projects USING COVERING INDEX projects_slug_unique"
+      ],
+      "recent": [
+        "SCAN p USING INDEX projects_recent",
+        "SEARCH r USING INDEX revision_published (project_id=?) LEFT-JOIN"
+      ],
+      "archived": [
+        "SEARCH p USING INDEX projects_archived (archived_at>?)",
+        "SEARCH r USING INDEX revision_published (project_id=?) LEFT-JOIN"
+      ],
+      "name": [
+        "SCAN p USING INDEX projects_recent",
+        "SEARCH r USING INDEX revision_published (project_id=?) LEFT-JOIN"
+      ],
+      "offset": [
+        "SCAN p USING INDEX projects_recent",
+        "SEARCH r USING INDEX revision_published (project_id=?) LEFT-JOIN"
+      ],
+      "cursor": [
+        "SEARCH p USING INDEX projects_recent ((updated_at,id)<(?,?))",
+        "SEARCH r USING INDEX revision_published (project_id=?) LEFT-JOIN"
+      ],
+      "history": [
+        "SEARCH project_revisions USING INDEX revision_number (project_id=?)"
+      ],
+      "events": [
+        "SEARCH project_events USING INDEX events_recent (project_id=?)"
+      ],
+      "public": [
+        "SEARCH p USING INDEX projects_slug_unique (slug=?)",
+        "SEARCH r USING INDEX revision_published (project_id=?)",
+        "SEARCH m USING INDEX revision_order (revision_id=?) LEFT-JOIN",
+        "SEARCH a USING INDEX sqlite_autoindex_assets_1 (id=?) LEFT-JOIN"
+      ],
+      "missing": [
+        "SEARCH p USING INDEX projects_slug_unique (slug=?)",
+        "SEARCH r USING INDEX revision_published (project_id=?)",
+        "SEARCH m USING INDEX revision_order (revision_id=?) LEFT-JOIN",
+        "SEARCH a USING INDEX sqlite_autoindex_assets_1 (id=?) LEFT-JOIN"
+      ],
+      "archivedPublic": [
+        "SEARCH p USING INDEX projects_slug_unique (slug=?)",
+        "SEARCH r USING INDEX revision_published (project_id=?)",
+        "SEARCH m USING INDEX revision_order (revision_id=?) LEFT-JOIN",
+        "SEARCH a USING INDEX sqlite_autoindex_assets_1 (id=?) LEFT-JOIN"
+      ]
+    }
+  },
+  {
+    "count": 10000,
+    "bytes": 281559040,
+    "indexes": 154804224,
+    "pages": [
+      {
+        "name": "revision_assets",
+        "type": "table",
+        "bytes": 45617152
+      },
+      {
+        "name": "assets",
+        "type": "table",
+        "bytes": 41066496
+      },
+      {
+        "name": "sqlite_autoindex_revision_assets_1",
+        "type": "index",
+        "bytes": 31121408
+      },
+      {
+        "name": "asset_references",
+        "type": "index",
+        "bytes": 30527488
+      },
+      {
+        "name": "project_revisions",
+        "type": "table",
+        "bytes": 24920064
+      },
+      {
+        "name": "revision_order",
+        "type": "index",
+        "bytes": 19562496
+      },
+      {
+        "name": "asset_content",
+        "type": "index",
+        "bytes": 13410304
+      },
+      {
+        "name": "project_events",
+        "type": "table",
+        "bytes": 13258752
+      },
+      {
+        "name": "assets_storage_key_unique",
+        "type": "index",
+        "bytes": 12484608
+      },
+      {
+        "name": "assets_recent",
+        "type": "index",
+        "bytes": 10334208
+      },
+      {
+        "name": "asset_owner_kind",
+        "type": "index",
+        "bytes": 10067968
+      },
+      {
+        "name": "events_recent",
+        "type": "index",
+        "bytes": 6287360
+      },
+      {
+        "name": "assets_public_key_unique",
+        "type": "index",
+        "bytes": 6287360
+      },
+      {
+        "name": "sqlite_autoindex_assets_1",
+        "type": "index",
+        "bytes": 4997120
+      },
+      {
+        "name": "revision_owner",
+        "type": "index",
+        "bytes": 3694592
+      },
+      {
+        "name": "revision_number",
+        "type": "index",
+        "bytes": 2084864
+      },
+      {
+        "name": "sqlite_autoindex_project_revisions_1",
+        "type": "index",
+        "bytes": 1990656
+      },
+      {
+        "name": "projects",
+        "type": "table",
+        "bytes": 1839104
+      },
+      {
+        "name": "revision_published",
+        "type": "index",
+        "bytes": 512000
+      },
+      {
+        "name": "projects_recent",
+        "type": "index",
+        "bytes": 512000
+      },
+      {
+        "name": "sqlite_autoindex_projects_1",
+        "type": "index",
+        "bytes": 495616
+      },
+      {
+        "name": "projects_slug_unique",
+        "type": "index",
+        "bytes": 311296
+      },
+      {
+        "name": "projects_archived",
+        "type": "index",
+        "bytes": 61440
+      },
+      {
+        "name": "sqlite_schema",
+        "type": "internal",
+        "bytes": 24576
+      },
+      {
+        "name": "verification_identifier_idx",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "verification",
+        "type": "table",
+        "bytes": 4096
+      },
+      {
+        "name": "user_email_unique",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "user",
+        "type": "table",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_sequence",
+        "type": "table",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_autoindex_verification_1",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_autoindex_user_1",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_autoindex_session_1",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_autoindex_rate_limit_1",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_autoindex_d1_migrations_1",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_autoindex_account_1",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "session_userId_idx",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "session_token_unique",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "session",
+        "type": "table",
+        "bytes": 4096
+      },
+      {
+        "name": "revision_draft",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "rate_limit_key_unique",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "rate_limit",
+        "type": "table",
+        "bytes": 4096
+      },
+      {
+        "name": "d1_migrations",
+        "type": "table",
+        "bytes": 4096
+      },
+      {
+        "name": "account_userId_idx",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "account_subject",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "account_provider",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "account",
+        "type": "table",
+        "bytes": 4096
+      }
+    ],
+    "samples": 20,
+    "summary": {
+      "exact": {
+        "reads": 1,
+        "writes": 0,
+        "p50": 4.412,
+        "p95": 5.194
+      },
+      "prefix": {
+        "reads": 25,
+        "writes": 0,
+        "p50": 4.267,
+        "p95": 5.154
+      },
+      "substring": {
+        "reads": 10000,
+        "writes": 0,
+        "p50": 4.943,
+        "p95": 6.361
+      },
+      "recent": {
+        "reads": 50,
+        "writes": 0,
+        "p50": 4.384,
+        "p95": 5.073
+      },
+      "archived": {
+        "reads": 50,
+        "writes": 0,
+        "p50": 4.152,
+        "p95": 5.083
+      },
+      "name": {
+        "reads": 18000,
+        "writes": 0,
+        "p50": 10.37,
+        "p95": 11.334
+      },
+      "offset": {
+        "reads": 16050,
+        "writes": 0,
+        "p50": 6.291,
+        "p95": 7.414
+      },
+      "cursor": {
+        "reads": 51,
+        "writes": 0,
+        "p50": 3.357,
+        "p95": 4.269
+      },
+      "history": {
+        "reads": 5,
+        "writes": 0,
+        "p50": 3.197,
+        "p95": 4.761
+      },
+      "events": {
+        "reads": 12,
+        "writes": 0,
+        "p50": 3.12,
+        "p95": 3.754
+      },
+      "public": {
+        "reads": 19,
+        "writes": 0,
+        "p50": 3.55,
+        "p95": 4.77
+      },
+      "missing": {
+        "reads": 0,
+        "writes": 0,
+        "p50": 3.383,
+        "p95": 3.972
+      },
+      "archivedPublic": {
+        "reads": 19,
+        "writes": 0,
+        "p50": 3.507,
+        "p95": 3.919
+      },
+      "create": {
+        "reads": 12,
+        "writes": 13,
+        "p50": 13.921,
+        "p95": 34.178
+      },
+      "tenAssets": {
+        "reads": 20,
+        "writes": 70,
+        "p50": 16.488,
+        "p95": 27.06
+      },
+      "firstSave": {
+        "reads": 55,
+        "writes": 36,
+        "p50": 13.471,
+        "p95": 28.892
+      },
+      "publish": {
+        "reads": 32,
+        "writes": 7,
+        "p50": 14.105,
+        "p95": 18.491
+      },
+      "draft": {
+        "reads": 59,
+        "writes": 42,
+        "p50": 14.576,
+        "p95": 28.607
+      },
+      "save": {
+        "reads": 96,
+        "writes": 44,
+        "p50": 13.507,
+        "p95": 21.039
+      },
+      "republish": {
+        "reads": 34,
+        "writes": 8,
+        "p50": 14.262,
+        "p95": 23.773
+      },
+      "restore": {
+        "reads": 62,
+        "writes": 42,
+        "p50": 14.972,
+        "p95": 31.343
+      },
+      "discard": {
+        "reads": 88,
+        "writes": 15,
+        "p50": 15.906,
+        "p95": 21.8
+      },
+      "archive": {
+        "reads": 10,
+        "writes": 5,
+        "p50": 9.558,
+        "p95": 14.561
+      },
+      "unarchive": {
+        "reads": 8,
+        "writes": 5,
+        "p50": 7.689,
+        "p95": 12.268
+      },
+      "unpublish": {
+        "reads": 12,
+        "writes": 6,
+        "p50": 11.715,
+        "p95": 17.538
+      }
+    },
+    "equivalence": {
+      "solo-modelo": 5,
+      "luminoso": 7,
+      "fotos": 9,
+      "video": 5,
+      "completo": 11,
+      "vacio": 2,
+      "texto": 2,
+      "galeria": 65,
+      "sin-emision": 5
+    },
+    "plans": {
+      "exact": [
+        "SEARCH projects USING INDEX projects_slug_unique (slug=?)"
+      ],
+      "prefix": [
+        "SEARCH projects USING COVERING INDEX projects_slug_unique (slug>? AND slug<?)"
+      ],
+      "substring": [
+        "SCAN projects USING COVERING INDEX projects_slug_unique"
+      ],
+      "recent": [
+        "SCAN p USING INDEX projects_recent",
+        "SEARCH r USING INDEX revision_published (project_id=?) LEFT-JOIN"
+      ],
+      "archived": [
+        "SEARCH p USING INDEX projects_archived (archived_at>?)",
+        "SEARCH r USING INDEX revision_published (project_id=?) LEFT-JOIN"
+      ],
+      "name": [
+        "SCAN p USING INDEX projects_recent",
+        "SEARCH r USING INDEX revision_published (project_id=?) LEFT-JOIN"
+      ],
+      "offset": [
+        "SCAN p USING INDEX projects_recent",
+        "SEARCH r USING INDEX revision_published (project_id=?) LEFT-JOIN"
+      ],
+      "cursor": [
+        "SEARCH p USING INDEX projects_recent ((updated_at,id)<(?,?))",
+        "SEARCH r USING INDEX revision_published (project_id=?) LEFT-JOIN"
+      ],
+      "history": [
+        "SEARCH project_revisions USING INDEX revision_number (project_id=?)"
+      ],
+      "events": [
+        "SEARCH project_events USING INDEX events_recent (project_id=?)"
+      ],
+      "public": [
+        "SEARCH p USING INDEX projects_slug_unique (slug=?)",
+        "SEARCH r USING INDEX revision_published (project_id=?)",
+        "SEARCH m USING INDEX revision_order (revision_id=?) LEFT-JOIN",
+        "SEARCH a USING INDEX sqlite_autoindex_assets_1 (id=?) LEFT-JOIN"
+      ],
+      "missing": [
+        "SEARCH p USING INDEX projects_slug_unique (slug=?)",
+        "SEARCH r USING INDEX revision_published (project_id=?)",
+        "SEARCH m USING INDEX revision_order (revision_id=?) LEFT-JOIN",
+        "SEARCH a USING INDEX sqlite_autoindex_assets_1 (id=?) LEFT-JOIN"
+      ],
+      "archivedPublic": [
+        "SEARCH p USING INDEX projects_slug_unique (slug=?)",
+        "SEARCH r USING INDEX revision_published (project_id=?)",
+        "SEARCH m USING INDEX revision_order (revision_id=?) LEFT-JOIN",
+        "SEARCH a USING INDEX sqlite_autoindex_assets_1 (id=?) LEFT-JOIN"
+      ]
+    }
+  },
+  {
+    "count": 20000,
+    "bytes": 562925568,
+    "indexes": 309542912,
+    "pages": [
+      {
+        "name": "revision_assets",
+        "type": "table",
+        "bytes": 91242496
+      },
+      {
+        "name": "assets",
+        "type": "table",
+        "bytes": 82128896
+      },
+      {
+        "name": "sqlite_autoindex_revision_assets_1",
+        "type": "index",
+        "bytes": 62439424
+      },
+      {
+        "name": "asset_references",
+        "type": "index",
+        "bytes": 61075456
+      },
+      {
+        "name": "project_revisions",
+        "type": "table",
+        "bytes": 49827840
+      },
+      {
+        "name": "revision_order",
+        "type": "index",
+        "bytes": 38985728
+      },
+      {
+        "name": "asset_content",
+        "type": "index",
+        "bytes": 26890240
+      },
+      {
+        "name": "project_events",
+        "type": "table",
+        "bytes": 26537984
+      },
+      {
+        "name": "assets_storage_key_unique",
+        "type": "index",
+        "bytes": 24875008
+      },
+      {
+        "name": "assets_recent",
+        "type": "index",
+        "bytes": 20664320
+      },
+      {
+        "name": "asset_owner_kind",
+        "type": "index",
+        "bytes": 20062208
+      },
+      {
+        "name": "assets_public_key_unique",
+        "type": "index",
+        "bytes": 12587008
+      },
+      {
+        "name": "events_recent",
+        "type": "index",
+        "bytes": 12500992
+      },
+      {
+        "name": "sqlite_autoindex_assets_1",
+        "type": "index",
+        "bytes": 10067968
+      },
+      {
+        "name": "revision_owner",
+        "type": "index",
+        "bytes": 7344128
+      },
+      {
+        "name": "revision_number",
+        "type": "index",
+        "bytes": 4235264
+      },
+      {
+        "name": "sqlite_autoindex_project_revisions_1",
+        "type": "index",
+        "bytes": 3993600
+      },
+      {
+        "name": "projects",
+        "type": "table",
+        "bytes": 3592192
+      },
+      {
+        "name": "projects_recent",
+        "type": "index",
+        "bytes": 1015808
+      },
+      {
+        "name": "revision_published",
+        "type": "index",
+        "bytes": 1011712
+      },
+      {
+        "name": "sqlite_autoindex_projects_1",
+        "type": "index",
+        "bytes": 995328
+      },
+      {
+        "name": "projects_slug_unique",
+        "type": "index",
+        "bytes": 622592
+      },
+      {
+        "name": "projects_archived",
+        "type": "index",
+        "bytes": 114688
+      },
+      {
+        "name": "sqlite_schema",
+        "type": "internal",
+        "bytes": 24576
+      },
+      {
+        "name": "verification_identifier_idx",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "verification",
+        "type": "table",
+        "bytes": 4096
+      },
+      {
+        "name": "user_email_unique",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "user",
+        "type": "table",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_sequence",
+        "type": "table",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_autoindex_verification_1",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_autoindex_user_1",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_autoindex_session_1",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_autoindex_rate_limit_1",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_autoindex_d1_migrations_1",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "sqlite_autoindex_account_1",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "session_userId_idx",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "session_token_unique",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "session",
+        "type": "table",
+        "bytes": 4096
+      },
+      {
+        "name": "revision_draft",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "rate_limit_key_unique",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "rate_limit",
+        "type": "table",
+        "bytes": 4096
+      },
+      {
+        "name": "d1_migrations",
+        "type": "table",
+        "bytes": 4096
+      },
+      {
+        "name": "account_userId_idx",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "account_subject",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "account_provider",
+        "type": "index",
+        "bytes": 4096
+      },
+      {
+        "name": "account",
+        "type": "table",
+        "bytes": 4096
+      }
+    ],
+    "samples": 20,
+    "summary": {
+      "exact": {
+        "reads": 1,
+        "writes": 0,
+        "p50": 4.602,
+        "p95": 6.108
+      },
+      "prefix": {
+        "reads": 25,
+        "writes": 0,
+        "p50": 4.474,
+        "p95": 5.635
+      },
+      "substring": {
+        "reads": 20000,
+        "writes": 0,
+        "p50": 5.361,
+        "p95": 6.103
+      },
+      "recent": {
+        "reads": 50,
+        "writes": 0,
+        "p50": 4.17,
+        "p95": 5.205
+      },
+      "archived": {
+        "reads": 50,
+        "writes": 0,
+        "p50": 3.929,
+        "p95": 5.216
+      },
+      "name": {
+        "reads": 36000,
+        "writes": 0,
+        "p50": 17.183,
+        "p95": 18.14
+      },
+      "offset": {
+        "reads": 32050,
+        "writes": 0,
+        "p50": 10.139,
+        "p95": 11.169
+      },
+      "cursor": {
+        "reads": 51,
+        "writes": 0,
+        "p50": 3.736,
+        "p95": 4.663
+      },
+      "history": {
+        "reads": 5,
+        "writes": 0,
+        "p50": 3.456,
+        "p95": 4.326
+      },
+      "events": {
+        "reads": 12,
+        "writes": 0,
+        "p50": 3.41,
+        "p95": 4.087
+      },
+      "public": {
+        "reads": 19,
+        "writes": 0,
+        "p50": 3.641,
+        "p95": 5.306
+      },
+      "missing": {
+        "reads": 0,
+        "writes": 0,
+        "p50": 3.415,
+        "p95": 5.389
+      },
+      "archivedPublic": {
+        "reads": 19,
+        "writes": 0,
+        "p50": 3.419,
+        "p95": 3.791
+      },
+      "create": {
+        "reads": 12,
+        "writes": 13,
+        "p50": 13.136,
+        "p95": 27.519
+      },
+      "tenAssets": {
+        "reads": 20,
+        "writes": 70,
+        "p50": 15.734,
+        "p95": 27.211
+      },
+      "firstSave": {
+        "reads": 55,
+        "writes": 36,
+        "p50": 14.048,
+        "p95": 23.13
+      },
+      "publish": {
+        "reads": 32,
+        "writes": 7,
+        "p50": 13.401,
+        "p95": 18.153
+      },
+      "draft": {
+        "reads": 59,
+        "writes": 42,
+        "p50": 14.071,
+        "p95": 16.862
+      },
+      "save": {
+        "reads": 96,
+        "writes": 44,
+        "p50": 13.491,
+        "p95": 19.524
+      },
+      "republish": {
+        "reads": 34,
+        "writes": 8,
+        "p50": 13.405,
+        "p95": 16.978
+      },
+      "restore": {
+        "reads": 62,
+        "writes": 42,
+        "p50": 15.043,
+        "p95": 16.669
+      },
+      "discard": {
+        "reads": 88,
+        "writes": 15,
+        "p50": 14.547,
+        "p95": 18.387
+      },
+      "archive": {
+        "reads": 10,
+        "writes": 5,
+        "p50": 9.655,
+        "p95": 14.309
+      },
+      "unarchive": {
+        "reads": 8,
+        "writes": 5,
+        "p50": 8.094,
+        "p95": 9.823
+      },
+      "unpublish": {
+        "reads": 12,
+        "writes": 6,
+        "p50": 10.36,
+        "p95": 12.527
+      }
+    },
+    "equivalence": {
+      "solo-modelo": 5,
+      "luminoso": 7,
+      "fotos": 9,
+      "video": 5,
+      "completo": 11,
+      "vacio": 2,
+      "texto": 2,
+      "galeria": 65,
+      "sin-emision": 5
+    },
+    "plans": {
+      "exact": [
+        "SEARCH projects USING INDEX projects_slug_unique (slug=?)"
+      ],
+      "prefix": [
+        "SEARCH projects USING COVERING INDEX projects_slug_unique (slug>? AND slug<?)"
+      ],
+      "substring": [
+        "SCAN projects USING COVERING INDEX projects_slug_unique"
+      ],
+      "recent": [
+        "SCAN p USING INDEX projects_recent",
+        "SEARCH r USING INDEX revision_published (project_id=?) LEFT-JOIN"
+      ],
+      "archived": [
+        "SEARCH p USING INDEX projects_archived (archived_at>?)",
+        "SEARCH r USING INDEX revision_published (project_id=?) LEFT-JOIN"
+      ],
+      "name": [
+        "SCAN p USING INDEX projects_recent",
+        "SEARCH r USING INDEX revision_published (project_id=?) LEFT-JOIN"
+      ],
+      "offset": [
+        "SCAN p USING INDEX projects_recent",
+        "SEARCH r USING INDEX revision_published (project_id=?) LEFT-JOIN"
+      ],
+      "cursor": [
+        "SEARCH p USING INDEX projects_recent ((updated_at,id)<(?,?))",
+        "SEARCH r USING INDEX revision_published (project_id=?) LEFT-JOIN"
+      ],
+      "history": [
+        "SEARCH project_revisions USING INDEX revision_number (project_id=?)"
+      ],
+      "events": [
+        "SEARCH project_events USING INDEX events_recent (project_id=?)"
+      ],
+      "public": [
+        "SEARCH p USING INDEX projects_slug_unique (slug=?)",
+        "SEARCH r USING INDEX revision_published (project_id=?)",
+        "SEARCH m USING INDEX revision_order (revision_id=?) LEFT-JOIN",
+        "SEARCH a USING INDEX sqlite_autoindex_assets_1 (id=?) LEFT-JOIN"
+      ],
+      "missing": [
+        "SEARCH p USING INDEX projects_slug_unique (slug=?)",
+        "SEARCH r USING INDEX revision_published (project_id=?)",
+        "SEARCH m USING INDEX revision_order (revision_id=?) LEFT-JOIN",
+        "SEARCH a USING INDEX sqlite_autoindex_assets_1 (id=?) LEFT-JOIN"
+      ],
+      "archivedPublic": [
+        "SEARCH p USING INDEX projects_slug_unique (slug=?)",
+        "SEARCH r USING INDEX revision_published (project_id=?)",
+        "SEARCH m USING INDEX revision_order (revision_id=?) LEFT-JOIN",
+        "SEARCH a USING INDEX sqlite_autoindex_assets_1 (id=?) LEFT-JOIN"
+      ]
+    }
+  }
+]
