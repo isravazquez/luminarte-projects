@@ -8,7 +8,7 @@
       "@components/*": ["./src/components/*"]
     }
   },
-  "include": [".astro/types.d.ts", "worker-configuration.d.ts", "src/**/*"],
+  "include": [".astro/types.d.ts", "worker-configuration.d.ts", "src/**/*", "drizzle.config.ts"],
   // Copia local ajena al componente Footer.astro utilizado por la aplicación.
   "exclude": ["dist", "experiments", "src/components/Footer.ts"]
 }
