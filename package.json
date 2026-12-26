@@ -16,6 +16,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "wrangler d1 migrations apply DB --local --config wrangler.jsonc",
     "test:db": "node tests/schema.mjs",
+    "test:auth": "node tests/identity.mjs",
     "test:content": "node --test tests/content.test.mjs",
     "test:public": "node tests/public.mjs",
     "sync:model-viewer": "node scripts/sync-viewer.mjs"
@@ -27,6 +28,7 @@
     "@google/model-viewer-effects": "1.5.0",
     "@tailwindcss/vite": "4.3.5",
     "astro": "7.5.3",
+    "better-auth": "1.7.31",
     "drizzle-orm": "0.45.4",
     "postprocessing": "6.37.2",
     "tailwindcss": "4.3.5",
@@ -36,6 +38,7 @@
     "@astrojs/check": "0.9.12",
     "@types/node": "24.19.5",
     "drizzle-kit": "0.31.11",
+    "miniflare": "5.20261210.1",
     "typescript": "6.0.3",
     "wrangler": "4.175.0"
   }

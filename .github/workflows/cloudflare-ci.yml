@@ -101,6 +101,8 @@ jobs:
         run: npm run test:content
       - name: Disposable D1 migrations, integrity, atomicity and concurrent edits
         run: npm run test:db
+      - name: Offline Google OIDC, revocation and editorial permissions
+        run: npm run test:auth
       - name: Nine public proposals on the local production build
         run: |
           node tests/fixtures/baseline/server.mjs &

@@ -4,6 +4,7 @@
   "main": "@astrojs/cloudflare/entrypoints/server",
   "compatibility_date": "2026-12-10",
   "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": false, "redact_query_string": true },
   "assets": {
     "binding": "ASSETS",
     "directory": "./dist/client",
