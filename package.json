@@ -15,6 +15,7 @@
     "fixtures": "node tests/fixtures/baseline/server.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "wrangler d1 migrations apply DB --local --config wrangler.jsonc",
+    "db:fixtures": "node tests/fixtures/seed.mjs",
     "test:db": "node tests/schema.mjs",
     "test:auth": "node tests/identity.mjs",
     "test:content": "node --test tests/content.test.mjs",

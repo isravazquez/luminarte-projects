@@ -1,26 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { readStrapiProposal } from "../../src/lib/content/strapi.ts";
+import { publishedQuery, readPublishedProposal } from "../../src/lib/content/d1.ts";
 import { editProject } from "../../src/lib/db/editorial.ts";
 
 const origin = "http://127.0.0.1:4319";
-export const publicSql = `SELECT p.slug,r.name,r.description,a.kind,a.public_key
-  FROM projects p JOIN project_revisions r ON r.project_id=p.id AND r.state='published'
-  LEFT JOIN revision_assets m ON m.revision_id=r.id
-  LEFT JOIN assets a ON a.id=m.asset_id
-  WHERE p.slug=? ORDER BY m.kind,m.position`;
-
-/** @returns {import("../../src/lib/content/types").Proposal | null} */
-export function proposal(rows) {
-  if (!rows.length) return null;
-  const { slug, name, description } = rows[0];
-  const urls = kind => rows.filter(r => r.kind === kind).map(r => {
-    // Las claves sintéticas llevan un prefijo único por proyecto; el servidor comparte archivos.
-    const key = r.public_key.replace(/^fixtures\/[^/]+\//, "");
-    return new URL(key, origin).href;
-  });
-  return { slug, name, description, model: urls("model")[0] ?? null, images: urls("image"), videos: urls("video") };
-}
 
 export async function fixtures(db, actor) {
   const slugs = ["solo-modelo", "luminoso", "fotos", "video", "completo", "vacio", "texto", "galeria", "sin-emision"];
@@ -49,14 +33,14 @@ export async function fixtures(db, actor) {
       }
     }
     const saved = await edit({ ...start, action: "save", name: expected.name, description: expected.description, media });
-    const get = () => db.prepare(publicSql).bind(slug).all();
-    assert.equal(proposal((await get()).results), null);
+    const get = () => readPublishedProposal(db, slug, origin);
+    assert.equal(await get(), null);
     const live = await edit({ ...saved, action: "publish" });
     const draft = await edit({ ...live, action: "draft" });
     await edit({ ...draft, action: "save", name: "Privado", description: "", media: [] });
-    const result = await get();
-    assert.deepEqual(proposal(result.results), expected);
-    reads[slug] = result.meta.rows_read;
+    assert.deepEqual(await get(), expected);
+    const { sql, params } = publishedQuery(db, slug).toSQL();
+    reads[slug] = (await db.prepare(sql).bind(...params).all()).meta.rows_read;
   }
   return reads;
 }

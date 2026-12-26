@@ -83,9 +83,6 @@ async function exercise(mf, db) {
   const users = (...args) => command("/api/users", ...args);
   const edit = (...args) => command("/api/editorial", ...args);
 
-  const anonymous = await send("/preview/publica");
-  assert.equal(anonymous.status, 200);
-  assert.ok(!anonymous.headers.has("set-cookie") && (await anonymous.text()).includes("Propuesta pública"));
   await check(403, ...await begin());
   assert.equal(await count("user"), 0);
   const id = randomUUID();
@@ -108,9 +105,6 @@ async function exercise(mf, db) {
   await check(403, ...args);
   assert.deepEqual(await (await check(200, session, admin)).json(), { id, role: "admin" });
   await check(403, ...await begin({ sub: "99999" }));
-  const publicWithSession = await send("/preview/publica", admin);
-  assert.equal(publicWithSession.status, 200);
-  assert.ok(!publicWithSession.headers.has("set-cookie") && !(await publicWithSession.text()).includes(id));
   console.log("OK · OAuth offline: registro cerrado, origen, PKCE, estado, firma, audiencia y primer vínculo");
 
   const invite = { action: "invite", name: "Staff", email: staff.email.toUpperCase() };
@@ -143,19 +137,44 @@ async function exercise(mf, db) {
   await edit(401, "", create);
   await edit(400, employeeSession, { ...create, actorId: id });
   const first = await (await edit(200, admin, create)).json();
-  const save = { ...first, projectId, action: "save", name: "Test", description: "", media: [] };
+  const preview = async (name, cookie = "", query = "") => {
+    const response = await send(`/preview/identity-test${query}`, cookie);
+    assert.equal(response.status, name ? 200 : 404);
+    assert.ok(!response.headers.has("set-cookie"));
+    const html = await response.text();
+    if (!name) return assert.equal(html, "Not found");
+    assert.ok(html.includes(`${name}</h1>`));
+    for (const secret of [id, employee.id, projectId, first.revisionId, staff.email,
+      name === "Primera" ? "Segunda" : "Primera"]) assert.ok(!html.includes(secret));
+    return html;
+  };
+  const save = { ...first, projectId, action: "save", name: "Primera", description: "", media: [] };
   await edit(403, employeeSession, save, { "sec-fetch-site": "cross-site" });
   const saved = await (await edit(200, employeeSession, save)).json();
   await edit(409, employeeSession, save);
   const publish = version => edit(200, employeeSession, { ...version, projectId, action: "publish" });
+  await preview(null);
   const live = await (await publish(saved)).json();
+  const original = await preview("Primera");
+  assert.ok(original === await preview("Primera", admin));
   const draft = await (await edit(200, employeeSession, { projectId, action: "draft", lockVersion: live.lockVersion })).json();
-  const second = await (await publish(draft)).json();
+  const changed = await (await edit(200, employeeSession, { ...save, ...draft, name: "Segunda" })).json();
+  assert.ok(original === await preview("Primera", admin, "?state=draft"));
+  const second = await (await publish(changed)).json();
+  await preview("Segunda", "", `?revisionId=${first.revisionId}`);
   for (const action of ["archive", "unarchive", "restore", "unpublish"]) {
     await edit(403, employeeSession, { action, projectId, lockVersion: second.lockVersion,
       ...(["restore", "unpublish"].includes(action) ? { revisionId: first.revisionId } : {}) });
   }
-  await edit(200, admin, { action: "archive", projectId, lockVersion: second.lockVersion });
+  const manage = async (action, { lockVersion }, revisionId) =>
+    (await edit(200, admin, { action, projectId, lockVersion, revisionId })).json();
+  const archived = await manage("archive", second);
+  await preview("Segunda");
+  const reopened = await manage("unarchive", archived);
+  const restored = await manage("restore", reopened, first.revisionId);
+  await preview("Segunda");
+  const recovered = await (await publish(restored)).json();
+  assert.ok(original === await preview("Primera"));
   console.log("OK · invitación, roles, autoría de servidor y publicación/republicación por un empleado");
 
   const another = await login({ ...staff, email: "changed@gmail.com" });
@@ -170,6 +189,9 @@ async function exercise(mf, db) {
   await check(401, session, employeeSession);
   await edit(401, employeeSession, create);
   assert.equal(await db.prepare("SELECT published_by FROM project_revisions WHERE state='published'").first("published_by"), employee.id);
+  await manage("unpublish", recovered, restored.revisionId);
+  await preview(null);
+  console.log("OK · enlace público D1, archivo, histórico, recuperación y despublicación");
   const active = await login(staff);
   await users(200, admin, change("revoke"));
   await check(401, session, active);
@@ -209,6 +231,11 @@ async function exercise(mf, db) {
   await check(429, start, ticket, "");
   assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results, []);
   console.log("OK · revocación, reactivación, último admin concurrente, logout, expiración y límite persistente");
+  // Fallo real de lectura en D1 desechable, sin reservar un slug especial en producción.
+  await run("ALTER TABLE projects RENAME TO unavailable_projects");
+  const unavailable = await send("/preview/identity-test");
+  assert.equal(unavailable.status, 502);
+  assert.equal(await unavailable.text(), "Error al cargar la propuesta. Intenta de nuevo en unos minutos.");
 }
 
 try {
@@ -224,15 +251,8 @@ try {
     cf: false, resourcePersistencePath: resolve(root, "v3"),
     d1Databases: { DB: config.d1_databases.find(b => b.binding === "DB").database_id },
     bindings: { ...google.bindings, AUTH_ORIGIN: origin, AUTH_GATE: gate, BETTER_AUTH_SECRET: secret(),
-      FIXTURE_ORIGIN: "http://127.0.0.1:4319" },
-    outboundService(request) {
-      const url = new URL(request.url);
-      if (url.origin === "http://127.0.0.1:4319" && url.pathname === "/api/projects") {
-        assert.ok(!request.headers.has("cookie") && !request.headers.has("authorization"));
-        return Response.json({ data: [{ slug: "publica", name: "Propuesta pública" }] });
-      }
-      return google.respond(request);
-    },
+      MEDIA_ORIGIN: "https://media.example.invalid" },
+    outboundService: request => google.respond(request),
   }));
   try {
     await exercise(mf, await mf.getD1Database("DB"));

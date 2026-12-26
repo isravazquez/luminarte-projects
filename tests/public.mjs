@@ -15,9 +15,8 @@ async function get(path, status = 200) {
 
 assert.match(await (await get("/")).text(), /Propuestas visuales para revisión/);
 assert.match(await (await get("/ruta-inexistente", 404)).text(), /Página no encontrada/);
-await get("/preview/missing", 404);
-const failure = await get("/preview/error", 502);
-assert.equal(await failure.text(), "Error al cargar la propuesta. Intenta de nuevo en unos minutos.");
+assert.equal((await get("/preview/missing", 404)).headers.get("cache-control"), "no-store");
+await get("/preview/error", 404);
 
 for (const [slug, model, photos, videos] of [
   ["solo-modelo", "lit", 0, 0],
@@ -33,8 +32,10 @@ for (const [slug, model, photos, videos] of [
   const path = `/preview/${slug}`;
   const response = await get(path);
   assert.equal(response.headers.get("x-robots-tag"), robots);
-  assert.equal(response.headers.get("cache-control"), "public, max-age=0, s-maxage=120, stale-while-revalidate=300");
+  assert.equal(response.headers.get("cache-control"), "public, no-cache, must-revalidate");
+  assert.ok(!response.headers.has("set-cookie"));
   const html = await response.text();
+  assert.doesNotMatch(html, /Privado|fixtures@example\.invalid|\/fixtures\//);
   const cover = photos ? `${media}/image-1.svg` : `${origin}/favicon.png`;
   for (const expected of [
     `Propuesta LU · ${slug}</h1>`, `name="robots" content="${robots}"`,
@@ -70,6 +71,16 @@ for (const [slug, model, photos, videos] of [
   console.log(`OK ${slug}`);
 }
 
+for (const file of ["lit.glb", "plain.glb", "test.mp4"]) {
+  const bytes = readFileSync(`tests/fixtures/baseline/${file}`);
+  const res = await fetch(`${media}/${file}`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), file.endsWith(".glb") ? "model/gltf-binary" : "video/mp4");
+  assert.ok(Buffer.from(await res.arrayBuffer()).equals(bytes));
+  const range = await fetch(`${media}/${file}`, { headers: { Range: "bytes=0-15" } });
+  assert.equal(range.status, 206);
+  assert.ok(Buffer.from(await range.arrayBuffer()).equals(bytes.subarray(0, 16)));
+}
 for (const file of readdirSync("public/vendor")) {
   const res = await get(`/vendor/${file}`);
   assert.ok(Buffer.from(await res.arrayBuffer()).equals(readFileSync(`public/vendor/${file}`)), file);

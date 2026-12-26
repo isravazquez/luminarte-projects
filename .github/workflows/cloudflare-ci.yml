@@ -101,18 +101,20 @@ jobs:
         run: npm run test:content
       - name: Disposable D1 migrations, integrity, atomicity and concurrent edits
         run: npm run test:db
-      - name: Offline Google OIDC, revocation and editorial permissions
+      - name: Offline Google OIDC, revocation, editorial permissions and public lifecycle
         run: npm run test:auth
-      - name: Nine public proposals on the local production build
+      - name: Nine published D1 proposals on the local production build
         run: |
           node tests/fixtures/baseline/server.mjs &
           fixtures=$!
+          trap 'kill "$fixtures" 2>/dev/null || true' EXIT
+          curl -fsS --retry-connrefused --retry 30 --retry-delay 1 --max-time 5 http://127.0.0.1:4319/api/projects -o /dev/null
+          npm run db:migrate
+          npm run db:fixtures
           setsid npm run preview &
           preview=$!
           trap 'kill -- "$fixtures" "-$preview" 2>/dev/null || true' EXIT
-          for url in http://127.0.0.1:4319/api/projects http://127.0.0.1:8787/; do
-            curl -fsS --retry-connrefused --retry 30 --retry-delay 1 --max-time 5 "$url" -o /dev/null
-          done
+          curl -fsS --retry-connrefused --retry 30 --retry-delay 1 --max-time 5 http://127.0.0.1:8787/ -o /dev/null
           npm run test:public
       - name: Detect D1 schema and editorial changes
         id: scope
@@ -121,7 +123,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [[ "$BASE" =~ ^0+$ ]]; then BASE=$(git hash-object -t tree /dev/null); fi
-          changes=$(git diff --name-only "$BASE" HEAD -- src/lib/db/ migrations/ drizzle.config.ts tests/scale/)
+          changes=$(git diff --name-only "$BASE" HEAD -- src/lib/db/ src/lib/content/ migrations/ drizzle.config.ts tests/scale/)
           if [[ -n "$changes" ]]; then
             echo 'scale=true' >> "$GITHUB_OUTPUT"
           fi

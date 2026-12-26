@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { editProject } from "../../src/lib/db/editorial.ts";
 import { slug } from "./seed.mjs";
-import { fixtures, publicSql, proposal } from "./proposals.mjs";
+import { fixtures } from "./proposals.mjs";
+import { publishedQuery, readPublishedProposal } from "../../src/lib/content/d1.ts";
 import { operators } from "./operators.mjs";
 import { syntheticActor } from "../actors.mjs";
 
@@ -53,12 +54,18 @@ export async function probes(db, n) {
     WHERE project_id=? ORDER BY revision_number DESC`, project.id);
   await query("events", 11, `SELECT action,user_id,created_at FROM project_events
     WHERE project_id=? ORDER BY created_at DESC,id DESC LIMIT 25`, project.id);
-  const live = proposal(await query("public", 8, publicSql, target));
+  async function measurePublic(label, expected, slug) {
+    const { sql, params } = publishedQuery(db, slug).toSQL();
+    await query(label, expected, sql, ...params);
+    assert.ok(plans[label].every(step => !step.startsWith("SCAN ")), plans[label].join("\n"));
+    return readPublishedProposal(db, slug, "https://media.example.invalid");
+  }
+  const live = await measurePublic("public", 8, target);
   assert.equal(live.images.length, 6);
   assert.equal(live.videos.length, 1);
   assert.ok(live.model && live.name.endsWith("· 4"));
-  assert.equal(proposal(await query("missing", 0, publicSql, "no-existe")), null);
-  assert.ok(proposal(await query("archivedPublic", 8, publicSql, slug(n))));
+  assert.equal(await measurePublic("missing", 0, "no-existe"), null);
+  assert.ok(await measurePublic("archivedPublic", 8, slug(n)));
 
   const users = (await db.prepare("SELECT id FROM user ORDER BY name").all()).results;
   const [admin, employee] = await Promise.all(users.map(row => syntheticActor(db, row.id)));

@@ -53,11 +53,12 @@ const preconnectOrigins = Array.from(
 const summaryText = metaDescription;
 const shareTitle = metaTitle;
 const shareText = "Revisa esta propuesta de LuminArte.";
-const shareUrl = Astro.url.toString();
+const shareUrl = Astro.url.origin + Astro.url.pathname;
 ---
 
 <BaseLayout
   title={metaTitle}
+  canonicalUrl={shareUrl}
   description={metaDescription}
   ogImage={coverImage}
   preconnectOrigins={preconnectOrigins}

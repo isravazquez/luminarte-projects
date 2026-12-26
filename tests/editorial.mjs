@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { editProject, EditorialError } from "../src/lib/db/editorial.ts";
 import { syntheticActor } from "./actors.mjs";
+import { readPublishedProposal } from "../src/lib/content/d1.ts";
 
 export async function editorialTests(db) {
   const uuid = () => crypto.randomUUID();
@@ -45,14 +46,14 @@ export async function editorialTests(db) {
   await rejected(leo, { ...create, projectId: uuid() }, "slug");
   const files = [];
   for (const [kind, mime] of [["model", "model/gltf-binary"], ["image", "image/jpeg"],
-    ["image", "image/webp"], ["video", "video/mp4"], ["image", "image/png"]]) {
+    ["image", "image/webp"], ["video", "video/mp4"], ["image", "image/png"], ["video", "video/mp4"]]) {
     const id = uuid();
     await run(`INSERT INTO assets(id,project_id,kind,storage_key,public_key,original_name,mime_type,
       size_bytes,sha256,status,uploaded_by) VALUES (?,?,?,?,?,'test',?,100,?,'ready',?)`,
       id, projectId, kind, id, files.length === 4 ? null : `public/${id}`, mime, String(files.length).repeat(64), ana);
-    files.push({ assetId: id, kind, position: files.length === 2 ? 1 : 0, altText: `Texto ${files.length}` });
+    files.push({ assetId: id, kind, position: [2, 3].includes(files.length) ? 1 : 0, altText: `Texto ${files.length}` });
   }
-  const media = files.slice(0, 4);
+  const media = [...files.slice(0, 4), files[5]];
   const reverse = media.map(f => f.kind === "image" ? { ...f, position: 1 - f.position } : f);
   const save = (v, name, media) => ({ ...v, action: "save", name, description: `Descripción ${name}`, media });
   const forms = [save(start, "Ana", media), save(start, "Leo", reverse)];
@@ -79,6 +80,25 @@ export async function editorialTests(db) {
 
   const publish = { ...v, action: "publish" };
   const live = await race(submit(ana, publish), submit(leo, publish));
+  const origin = "https://media.example.invalid";
+  const read = async () => {
+    let queries = 0;
+    const proposal = await readPublishedProposal({
+      prepare(sql) {
+        queries++;
+        return db.prepare(sql);
+      },
+    }, create.slug, origin);
+    assert.equal(queries, 1);
+    return proposal;
+  };
+  const url = file => `${origin}/public/${file.assetId}`;
+  const initial = {
+    slug: create.slug, name: form.name, description: form.description, model: url(files[0]),
+    images: form.media.filter(f => f.kind === "image").sort((a, b) => a.position - b.position).map(url),
+    videos: [url(files[5]), url(files[3])],
+  };
+  assert.deepEqual(await read(), initial);
   assert.deepEqual(await published(), [{ id: v.revisionId, published_by: [ana, leo][live.winner] }]);
   assert.deepEqual(await content(v.revisionId), first);
   await rejected(ana, publish, "conflict");
@@ -105,6 +125,9 @@ export async function editorialTests(db) {
     await run("DROP TRIGGER test_failure");
   }
   const second = await submit(leo, republish);
+  const replacement = { slug: create.slug, name: "Segunda", description: "Descripción Segunda",
+    images: [url(files[4])], model: null, videos: [] };
+  assert.deepEqual(await read(), replacement);
   await rejected(leo, republish, "conflict");
   assert.deepEqual(await published(), [{ id: pending.revisionId, published_by: leo }]);
   assert.deepEqual(await content(pending.revisionId), [{
@@ -118,6 +141,7 @@ export async function editorialTests(db) {
   const restore = { ...second, action: "restore", revisionId: v.revisionId };
   await rejected(ana, restore, "access");
   const recovered = await submit(admin, restore);
+  assert.deepEqual(await read(), replacement);
   assert.notEqual(recovered.revisionId, v.revisionId);
   assert.deepEqual(await content(recovered.revisionId), first);
   await rejected(admin, { ...restore, lockVersion: recovered.lockVersion }, "draft");
@@ -138,8 +162,10 @@ export async function editorialTests(db) {
     [{ revision_id: null }]);
   assert.deepEqual(await content(v.revisionId), first);
   const off = await submit(admin, { ...discarded, action: "unpublish", revisionId: pending.revisionId });
+  assert.equal(await read(), null);
   assert.deepEqual(await published(), []);
   const copy = await submit(admin, { ...restore, lockVersion: off.lockVersion });
+  assert.equal(await read(), null);
   await rejected(ana, { ...save(copy, "Otro", media), slug: "otro-enlace" }, "permanent");
   const final = await race(submit(leo, save(copy, "Nueva", reverse)), submit(ana, { ...copy, action: "publish" }));
   if (final.winner === 0) {

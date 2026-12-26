@@ -18,6 +18,6 @@
     "migrations_dir": "migrations"
   }],
   "vars": {
-    "FIXTURE_ORIGIN": "http://127.0.0.1:4319"
+    "MEDIA_ORIGIN": "http://127.0.0.1:4319"
   }
 }
