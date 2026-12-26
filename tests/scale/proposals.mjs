@@ -44,7 +44,7 @@ export async function fixtures(db, actor) {
         await db.prepare(`INSERT INTO assets(id,project_id,kind,storage_key,public_key,original_name,
           mime_type,size_bytes,sha256,status,uploaded_by) VALUES (?,?,?,?,?,?,?,100,?,'ready',?)`)
           .bind(assetId, projectId, kind, assetId, key, filename.replace(/\.svg$/, ".png"),
-            mime, createHash("sha256").update(key).digest("hex"), actor).run();
+            mime, createHash("sha256").update(key).digest("hex"), actor.userId).run();
         media.push({ assetId, kind, position, altText: null });
       }
     }

@@ -1,5 +1,6 @@
 import type { events } from "./schema/projects.ts";
 import type { revisionAssets } from "./schema/assets.ts";
+import { requireAccess, type Actor } from "./access.ts";
 
 type Media = Pick<typeof revisionAssets.$inferSelect, "assetId" | "kind" | "position" | "altText">;
 type Draft = { revisionId: string; editVersion: number };
@@ -48,8 +49,8 @@ function failure(error: unknown) {
   return new EditorialError("unknown", error);
 }
 
-// actorId procede del servidor. El formulario conserva su copia hasta recibir confirmación.
-export async function editProject(db: D1Database, actorId: string, command: EditorialCommand) {
+export async function editProject(db: D1Database, actor: Actor, command: EditorialCommand) {
+  const actorId = actor.userId;
   const { projectId, action } = command;
   const batch: D1PreparedStatement[] = [];
   const add = (sql: string, ...args: (string | number | null)[]) =>
@@ -58,9 +59,7 @@ export async function editProject(db: D1Database, actorId: string, command: Edit
     add(`INSERT INTO project_events(project_id,revision_id,user_id,action) VALUES (?,?,?,?)`,
       projectId, revisionId, actorId, name);
   const admin = ["restore", "archive", "unarchive", "unpublish"].includes(action);
-  add(`INSERT INTO editorial_guard SELECT 'access' WHERE NOT EXISTS
-    (SELECT 1 FROM user WHERE id=? AND status='active' AND (?=0 OR role='admin'))`,
-    actorId, Number(admin));
+  batch.push(requireAccess(db, actor, admin));
 
   if (action === "create") {
     add(`INSERT INTO editorial_guard SELECT 'conflict' WHERE EXISTS (SELECT 1 FROM projects WHERE id=?)`, projectId);

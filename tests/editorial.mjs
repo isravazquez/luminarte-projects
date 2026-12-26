@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { editProject, EditorialError } from "../src/lib/db/editorial.ts";
+import { syntheticActor } from "./actors.mjs";
 
 export async function editorialTests(db) {
   const uuid = () => crypto.randomUUID();
@@ -7,7 +8,8 @@ export async function editorialTests(db) {
   const stmt = (sql, ...args) => db.prepare(sql).bind(...args);
   const run = (sql, ...args) => stmt(sql, ...args).run();
   const rows = async (sql, ...args) => (await stmt(sql, ...args).all()).results;
-  const submit = (actor, command) => editProject(db, actor, { projectId, ...command });
+  const actors = new Map();
+  const submit = (actor, command) => editProject(db, actors.get(actor), { projectId, ...command });
   const snapshot = async () => Promise.all(["projects", "project_revisions", "assets", "revision_assets", "project_events"]
     .map(name => rows(`SELECT * FROM ${name} ORDER BY rowid`)));
   const content = id => rows(`SELECT r.name,r.description,a.asset_id,a.kind,a.position,a.alt_text
@@ -35,6 +37,7 @@ export async function editorialTests(db) {
   for (const id of [admin, ana, leo]) {
     await run(`INSERT INTO user(id,name,email,role,status) VALUES (?,'Test',?,?,'active')`,
       id, `${id}@example.invalid`, id === admin ? "admin" : "employee");
+    actors.set(id, await syntheticActor(db, id));
   }
   const create = { action: "create", slug: "prueba-3c" };
   const start = await submit(ana, create);
@@ -85,6 +88,8 @@ export async function editorialTests(db) {
   await run("UPDATE user SET status='disabled' WHERE id=?", ana);
   await rejected(ana, save(next, "Sin permiso", []), "access");
   await run("UPDATE user SET status='active' WHERE id=?", ana);
+  await rejected(ana, save(next, "Sesión revocada", []), "access");
+  actors.set(ana, await syntheticActor(db, ana));
   await rejected(ana, { ...save(next, "Otro", media), slug: "otro-enlace" }, "permanent");
   await rejected(admin, { ...next, action: "restore", revisionId: v.revisionId }, "draft");
   const pending = await submit(leo, save(next, "Segunda", [files[4]]));

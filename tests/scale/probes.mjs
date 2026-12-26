@@ -4,6 +4,7 @@ import { editProject } from "../../src/lib/db/editorial.ts";
 import { slug } from "./seed.mjs";
 import { fixtures, publicSql, proposal } from "./proposals.mjs";
 import { operators } from "./operators.mjs";
+import { syntheticActor } from "../actors.mjs";
 
 const samples = 20;
 const percentile = (values, p) => values.toSorted((a, b) => a - b)[Math.ceil(p * values.length) - 1];
@@ -59,7 +60,8 @@ export async function probes(db, n) {
   assert.equal(proposal(await query("missing", 0, publicSql, "no-existe")), null);
   assert.ok(proposal(await query("archivedPublic", 8, publicSql, slug(n))));
 
-  const [admin, employee] = (await db.prepare("SELECT id FROM user ORDER BY name").all()).results.map(row => row.id);
+  const users = (await db.prepare("SELECT id FROM user ORDER BY name").all()).results;
+  const [admin, employee] = await Promise.all(users.map(row => syntheticActor(db, row.id)));
   // Observar los resultados del batch sin cambiar el SQL ni el servicio de 3C.
   for (let i = 0; i < samples; i++) {
     const actor = i % 2 ? admin : employee;
@@ -81,7 +83,7 @@ export async function probes(db, n) {
       const asset = randomUUID();
       return db.prepare(`INSERT INTO assets(id,project_id,kind,storage_key,public_key,original_name,mime_type,
         size_bytes,sha256,status,uploaded_by) VALUES (?,?,'image',?,?,'local.webp','image/webp',550000,?,'ready',?)`)
-        .bind(asset, createdId, `projects/${createdId}/images/${asset}.webp`, `media/${asset}.webp`, String(k).repeat(64), actor);
+        .bind(asset, createdId, `projects/${createdId}/images/${asset}.webp`, `media/${asset}.webp`, String(k).repeat(64), actor.userId);
     }));
     record("tenAssets", assets, assetStart);
     const images = (await db.prepare("SELECT id FROM assets WHERE project_id=? ORDER BY id LIMIT 8")
@@ -106,7 +108,7 @@ export async function probes(db, n) {
     const active = await run("unarchive", id, { ...archived, action: "unarchive" }, admin);
     await run("unpublish", id, { ...active, action: "unpublish", revisionId: saved.revisionId }, admin);
   }
-  await operators(db);
+  await operators(db, [admin, employee]);
   const equivalence = await fixtures(db, employee);
   assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results, []);
   assert.equal(await db.prepare("PRAGMA quick_check").first("quick_check"), "ok");

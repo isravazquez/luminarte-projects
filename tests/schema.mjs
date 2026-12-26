@@ -26,7 +26,7 @@ async function rebuild(verify) {
       const db = proxy.env.DB;
       const rows = async query => (await db.prepare(query).all()).results;
       assert.deepEqual((await rows("SELECT name FROM d1_migrations ORDER BY id")).map(row => row.name),
-        ["0000_initial.sql", "0001_editorial_guards.sql", "0002_editorial_guard.sql"]);
+        ["0000_initial.sql", "0001_editorial_guards.sql", "0002_editorial_guard.sql", "0003_identity.sql"]);
       const schema = await rows(`SELECT type, name, sql FROM sqlite_schema
         WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_cf%' ESCAPE '\\'
         AND name <> 'd1_migrations' ORDER BY type, name`);
@@ -37,12 +37,13 @@ async function rebuild(verify) {
         "projects_slug_unique", "asset_content", "account_subject", "account_provider"]) {
         assert.ok(names("index").includes(name), name);
       }
-      assert.equal(names("trigger").length, 12);
+      assert.equal(names("trigger").length, 17);
+      assert.ok(names("view").includes("active_google"));
       assert.ok(names("view").includes("editorial_guard"));
       if (verify) await verify(db);
       assert.deepEqual(await rows("PRAGMA foreign_key_check"), []);
       assert.equal(await db.prepare("PRAGMA quick_check").first("quick_check"), "ok");
-      console.log(`D1 local: 10 tablas, ${names("index").length} índices explícitos, 12 triggers, integridad OK`);
+      console.log(`D1 local: 10 tablas, ${names("index").length} índices explícitos, 17 triggers, integridad OK`);
       return schema;
     } finally {
       await proxy.dispose();
