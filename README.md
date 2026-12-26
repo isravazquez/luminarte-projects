@@ -2,7 +2,8 @@
 
 Plataforma de propuestas y previews para clientes de LuminArte.
 
-Este proyecto en Astro renderiza páginas privadas de propuesta (`/preview/[slug]`) conectadas al CMS (Strapi), con soporte para:
+En `refactor/cloudflare`, Astro lee desde D1 con Drizzle. Las propuestas publicadas
+son accesibles por enlace sin iniciar sesión (`/preview/[slug]`), con soporte para:
 
 - modelo 3D (`model`)
 - imágenes (`images`)
@@ -11,38 +12,32 @@ Este proyecto en Astro renderiza páginas privadas de propuesta (`/preview/[slug
 
 ## Uso
 
-Desde la raíz `luminarte-web`:
+Desde `luminarte-projects`, con Node 24 y una D1 **local vacía**:
 
 ```bash
-npm --prefix luminarte-projects run dev
-npm --prefix luminarte-projects run build
+npm ci
+npm run fixtures  # mantener en otra terminal para los medios
+npm run db:migrate
+npm run db:fixtures  # solo una vez
+npm run dev
 ```
 
-## Variables de entorno
+Si ya están cargadas las nueve propuestas, basta con `npm run fixtures` y `npm run dev`.
+Para probar el build, usar `npm run build` y `npm run preview`. Ver [Fase 5](docs/PHASE_5.md).
 
-Crear `.env` en `luminarte-projects` con:
+## Configuración
 
-```bash
-CMS_URL=https://tu-cms.com
-CMS_TOKEN=tu_token_opcional
-PUBLIC_GA_MEASUREMENT_ID=G-XXXXXXXXXX
-PUBLIC_CLARITY_PROJECT_ID=tu_project_id_de_clarity
-```
-
-Notas:
-
-- `CMS_TOKEN` es opcional si el endpoint es público.
-- `CMS_URL` es requerido.
+- `DB` y `MEDIA_ORIGIN` se configuran en `wrangler.jsonc`. La lectura pública no necesita credenciales de CMS.
 - `PUBLIC_GA_MEASUREMENT_ID` es opcional (activa Google Analytics 4 si existe).
 - `PUBLIC_CLARITY_PROJECT_ID` es opcional (activa Microsoft Clarity si existe).
 
 ## Rutas principales
 
 - `/` página de apoyo (contacto + contexto de uso)
-- `/preview/[slug]` propuesta privada para cliente
+- `/preview/[slug]` publicación vigente para cliente
 - `/404` página de error personalizada
 
-## Contenido esperado desde CMS (`projects`)
+## Contrato `Proposal`
 
 - `slug` texto único
 - `name` texto
