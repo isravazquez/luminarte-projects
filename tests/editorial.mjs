@@ -11,7 +11,7 @@ export async function editorialTests(db) {
   const rows = async (sql, ...args) => (await stmt(sql, ...args).all()).results;
   const actors = new Map();
   const submit = (actor, command) => editProject(db, actors.get(actor), { projectId, ...command });
-  const snapshot = async () => Promise.all(["projects", "project_revisions", "assets", "revision_assets", "project_events"]
+  const snapshot = async () => Promise.all(["projects", "project_revisions", "assets", "revision_assets", "revision_options", "project_events"]
     .map(name => rows(`SELECT * FROM ${name} ORDER BY rowid`)));
   const content = id => rows(`SELECT r.name,r.description,a.asset_id,a.kind,a.position,a.alt_text
     FROM project_revisions r LEFT JOIN revision_assets a ON a.revision_id=r.id
@@ -164,7 +164,9 @@ export async function editorialTests(db) {
   const off = await submit(admin, { ...discarded, action: "unpublish", revisionId: pending.revisionId });
   assert.equal(await read(), null);
   assert.deepEqual(await published(), []);
-  const copy = await submit(admin, { ...restore, lockVersion: off.lockVersion });
+  assert.deepEqual(await content(off.revisionId), await content(pending.revisionId));
+  const cleared = await submit(ana, { ...off, action: "discard" });
+  const copy = await submit(admin, { ...restore, lockVersion: cleared.lockVersion });
   assert.equal(await read(), null);
   await rejected(ana, { ...save(copy, "Otro", media), slug: "otro-enlace" }, "permanent");
   const final = await race(submit(leo, save(copy, "Nueva", reverse)), submit(ana, { ...copy, action: "publish" }));
@@ -178,4 +180,47 @@ export async function editorialTests(db) {
   assert.equal((await published())[0].id, copy.revisionId);
   assert.deepEqual(await rows("SELECT slug FROM projects"), [{ slug: create.slug }]);
   console.log("OK recuperación, archivo concurrente, descarte, despublicación, enlace y edición frente a publicación");
+
+  const version = await stmt("SELECT lock_version AS lockVersion FROM projects WHERE id=?", projectId).first();
+  const base = await submit(ana, { ...version, action: "draft" });
+  const richText = { version: 1, lines: [{ bullet: true, runs: [{ text: "Luz", bold: true, italic: true }] }] };
+  const formatted = await submit(ana, { action: "write", name: "Luz", richText, media: reverse,
+    coverId: files[1].assetId, bloom: "off", base: { lockVersion: base.lockVersion,
+      draft: { revisionId: base.revisionId, editVersion: base.editVersion } } });
+  const details = async id => [await content(id), await rows(
+    "SELECT rich_text,cover_id,bloom FROM revision_options WHERE revision_id=?", id)];
+  const expected = await details(formatted.revisionId);
+  const release = await submit(ana, { ...formatted, action: "publish" });
+  const visible = await read();
+  assert.equal(visible.cover, url(files[1]));
+  assert.equal(visible.bloom, "off");
+  assert.deepEqual(visible.lines, richText.lines);
+  const withdraw = { ...release, action: "unpublish", revisionId: formatted.revisionId };
+  await run("CREATE TRIGGER skip_options BEFORE INSERT ON revision_options BEGIN SELECT RAISE(IGNORE); END");
+  await rejected(admin, withdraw, "conflict");
+  assert.deepEqual(await read(), visible);
+  await run("DROP TRIGGER skip_options");
+  const kept = await submit(admin, withdraw);
+  assert.deepEqual(await details(kept.revisionId), expected);
+  assert.equal(await read(), null);
+  const again = await submit(leo, { ...kept, action: "publish" });
+  assert.deepEqual(await read(), visible);
+  const archivedLive = await submit(admin, { ...again, action: "archive" });
+  assert.deepEqual(await read(), visible);
+  const removed = await submit(admin, { ...archivedLive, action: "unpublish", revisionId: kept.revisionId });
+  assert.equal(removed.revisionId, null);
+  assert.equal(await read(), null);
+  const restored = await submit(admin, { ...removed, action: "unarchive" });
+  assert.deepEqual(await details(restored.revisionId), expected);
+  assert.equal(await read(), null);
+  const last = await submit(ana, { ...restored, action: "publish" });
+  const privateDraft = await submit(leo, { ...last, action: "draft" });
+  const own = await submit(leo, save(privateDraft, "Prioridad", media));
+  const prior = await details(own.revisionId);
+  const hidden = await submit(admin, { ...own, action: "archive" });
+  const withdrawn = await submit(admin, { ...hidden, action: "unpublish", revisionId: restored.revisionId });
+  const back = await submit(admin, { ...withdrawn, action: "unarchive" });
+  assert.equal(back.revisionId, own.revisionId);
+  assert.deepEqual(await details(back.revisionId), prior);
+  console.log("OK despublicación activa y archivada, formato, portada, Bloom, multimedia, rollback y prioridad del borrador");
 }

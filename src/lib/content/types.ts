@@ -3,6 +3,9 @@ export interface Proposal {
   slug: string;
   name: string | null;
   description: string | null;
+  lines?: import("../admin/document").Description;
+  bloom?: "auto" | "on" | "off";
+  cover?: string;
   model: string | null;
   images: readonly string[];
   videos: readonly string[];

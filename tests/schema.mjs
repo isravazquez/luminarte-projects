@@ -26,24 +26,25 @@ async function rebuild(verify) {
       const db = proxy.env.DB;
       const rows = async query => (await db.prepare(query).all()).results;
       assert.deepEqual((await rows("SELECT name FROM d1_migrations ORDER BY id")).map(row => row.name),
-        ["0000_initial.sql", "0001_editorial_guards.sql", "0002_editorial_guard.sql", "0003_identity.sql"]);
+        ["0000_initial.sql", "0001_editorial_guards.sql", "0002_editorial_guard.sql", "0003_identity.sql",
+          "0004_revision_options.sql"]);
       const schema = await rows(`SELECT type, name, sql FROM sqlite_schema
         WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_cf%' ESCAPE '\\'
         AND name <> 'd1_migrations' ORDER BY type, name`);
       const names = type => schema.filter(row => row.type === type).map(row => row.name);
       assert.deepEqual(names("table"), ["account", "assets", "project_events", "project_revisions",
-        "projects", "rate_limit", "revision_assets", "session", "user", "verification"]);
+        "projects", "rate_limit", "revision_assets", "revision_options", "session", "user", "verification"]);
       for (const name of ["revision_draft", "revision_published", "revision_number", "revision_order",
         "projects_slug_unique", "asset_content", "account_subject", "account_provider"]) {
         assert.ok(names("index").includes(name), name);
       }
-      assert.equal(names("trigger").length, 17);
+      assert.equal(names("trigger").length, 20);
       assert.ok(names("view").includes("active_google"));
       assert.ok(names("view").includes("editorial_guard"));
       if (verify) await verify(db);
       assert.deepEqual(await rows("PRAGMA foreign_key_check"), []);
       assert.equal(await db.prepare("PRAGMA quick_check").first("quick_check"), "ok");
-      console.log(`D1 local: 10 tablas, ${names("index").length} índices explícitos, 17 triggers, integridad OK`);
+      console.log(`D1 local: 11 tablas, ${names("index").length} índices explícitos, 20 triggers, integridad OK`);
       return schema;
     } finally {
       await proxy.dispose();
@@ -92,10 +93,18 @@ async function constraints(binding) {
   await db.insert(revisionAssets).values({
     revisionId: revision, projectId: project, assetId: file, kind: "model", position: 0,
   });
+  const options = "INSERT INTO revision_options(revision_id,rich_text,cover_id,bloom) VALUES (?,?,?,?)";
+  const document = JSON.stringify({ version: 1, lines: [] });
+  await assert.rejects(run(options, revision, document, file, "on"), /invalid revision options/);
+  await assert.rejects(run(options, revision, "{}", null, "auto"), /revision_format/);
+  await assert.rejects(run(options, revision, document, null, "invalid"), /revision_bloom/);
+  await run(options, revision, document, null, "off");
   const publish = `UPDATE project_revisions SET state='published',published_by=?,published_at=unixepoch() WHERE id=?`;
   await assert.rejects(run(publish, editor, revision), /missing public key/);
   await run("UPDATE assets SET public_key=? WHERE id=?", `examples/${file}.glb`, file);
   await run(publish, editor, revision);
+  await assert.rejects(run("UPDATE revision_options SET bloom='on' WHERE revision_id=?", revision), /replace revision options/);
+  await assert.rejects(run("DELETE FROM revision_options WHERE revision_id=?", revision), /protected revision options/);
   await assert.rejects(run("UPDATE assets SET public_key=NULL WHERE id=?", file), /published asset/);
   await assert.rejects(run("UPDATE assets SET size_bytes=1 WHERE id=?", file), /immutable asset/);
   await assert.rejects(run("DELETE FROM revision_assets WHERE revision_id=?", revision), /protected media/);
@@ -103,10 +112,12 @@ async function constraints(binding) {
   await run(draft, next, project, editor, editor);
   await assert.rejects(run(publish, editor, next), /UNIQUE/);
   await run("UPDATE projects SET archived_at=unixepoch() WHERE id=?", project);
+  await assert.rejects(run(options, next, document, null, "auto"), /invalid revision options/);
   assert.equal(await binding.prepare("SELECT state FROM project_revisions WHERE id=?").bind(revision).first("state"),
     "published");
   await assert.rejects(run("UPDATE project_revisions SET name='x' WHERE id=?", next), /invalid revision/);
   await run("UPDATE project_revisions SET state='historical' WHERE id=?", revision);
+  await assert.rejects(run("DELETE FROM revision_options WHERE revision_id=?", revision), /protected revision options/);
   await assert.rejects(run("DELETE FROM project_revisions WHERE id=?", revision), /protected revision/);
   await assert.rejects(run("UPDATE projects SET slug='new-slug' WHERE id=?", project), /permanent slug/);
   await assert.rejects(run("DELETE FROM user WHERE id=?", editor), /FOREIGN KEY/);
