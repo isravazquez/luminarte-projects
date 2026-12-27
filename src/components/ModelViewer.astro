@@ -8,6 +8,7 @@ const {
   showHint = true,
   loadingLabel = "Cargando vista 3D",
   showBloomToggle = true,
+  initialBloom = "auto",
   analyticsProjectSlug = "",
   analyticsProjectName = name,
   class: className = "",
@@ -17,6 +18,7 @@ const {
 <div
   class={`lv-model-shell ${className}`}
   data-model-shell
+  data-bloom-off={initialBloom === "off" ? "true" : undefined}
   data-model-project-slug={analyticsProjectSlug}
   data-model-project-name={analyticsProjectName}
 >
@@ -71,7 +73,7 @@ const {
     <effect-composer data-selective-composer render-mode="quality">
       <selective-bloom-effect
         data-selective-bloom
-        strength="0.9"
+        strength={initialBloom === "off" ? "0" : "0.9"}
         radius="0.35"
         threshold="0.16"
       ></selective-bloom-effect>
@@ -153,8 +155,8 @@ const {
         // -------------------------------------------------------------------
         // Bloom toggle (starts ON by default)
         // -------------------------------------------------------------------
-        const baseBloomStrength = Number(selectiveBloom?.getAttribute("strength") || "0.9");
-        let bloomEnabled = true;
+        const baseBloomStrength = 0.9;
+        let bloomEnabled = shell.dataset.bloomOff !== "true";
 
         const setBloomToggleState = (enabled) => {
           bloomEnabled = enabled;
@@ -170,7 +172,7 @@ const {
           bloomToggleBtn.setAttribute("aria-hidden", visible ? "false" : "true");
         };
 
-        setBloomToggleState(true);
+        setBloomToggleState(bloomEnabled);
         setBloomToggleVisibility(false);
 
         const applySelectiveBloom = () => {

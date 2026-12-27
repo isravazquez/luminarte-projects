@@ -15,6 +15,7 @@ const {
   preconnectOrigins = [],
   ogType = "website",
   includeModelViewer = false,
+  editorTemplate = false,
 } = Astro.props;
 
 const pageUrl = Astro.url?.toString?.() ?? "";
@@ -107,7 +108,7 @@ const normalizedPreconnectOrigins = Array.from(
         </>
       )
     }
-    <Analytics />
+    {!editorTemplate && <Analytics />}
   </head>
   <body class="min-w-80">
     <Header compact={headerCompact} />
