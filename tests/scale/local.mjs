@@ -17,7 +17,7 @@ export async function local(path, run) {
   }
 }
 
-export async function* databases(root) {
+export async function* databases(root, rich = false) {
   mkdirSync("dist/client", { recursive: true });
   const path = resolve(root, "seed");
   execFileSync(resolve("node_modules/.bin/wrangler"),
@@ -26,7 +26,7 @@ export async function* databases(root) {
   let previous = 0;
   for (const count of [5000, 10000, 20000]) {
     const bytes = await local(path, async db => {
-      await seed(db, previous, count);
+      await seed(db, previous, count, rich);
       return (await db.prepare("SELECT 1").all()).meta.size_after;
     });
     // Inspección de páginas del archivo local una vez cerrado el proxy, sin escribir en SQLite.

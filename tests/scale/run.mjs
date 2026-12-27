@@ -6,14 +6,16 @@ import { probes } from "./probes.mjs";
 mkdirSync(".wrangler", { recursive: true });
 const root = mkdtempSync(resolve(".wrangler/scale-"));
 const report = [];
+const rich = process.argv.includes("--rich");
+const destination = rich ? ".wrangler/scale-rich.json" : ".wrangler/scale.json";
 try {
-  for await (const { copy, ...size } of databases(root)) {
-    const results = await local(copy, db => probes(db, size.count));
+  for await (const { copy, ...size } of databases(root, rich)) {
+    const results = await local(copy, db => probes(db, size.count, rich));
     report.push({ ...size, ...results });
     rmSync(copy, { recursive: true, force: true });
   }
-  writeFileSync(".wrangler/scale.json", JSON.stringify(report, null, 2) + "\n");
-  console.log("OK · tres escalas, integridad y equivalencia de Proposal · .wrangler/scale.json");
+  writeFileSync(destination, JSON.stringify(report, null, 2) + "\n");
+  console.log("OK · tres escalas, integridad y equivalencia de Proposal ·", destination);
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

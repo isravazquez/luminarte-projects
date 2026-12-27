@@ -73,7 +73,7 @@ jobs:
 
   projects:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     env:
       ASTRO_TELEMETRY_DISABLED: '1'
       WRANGLER_SEND_METRICS: 'false'
@@ -93,15 +93,16 @@ jobs:
           npm ci --no-audit --no-fund
           npm run sync:model-viewer
           git diff --exit-code --stat -- public/vendor
-      - name: Astro, TypeScript and production build
+      - name: Astro, TypeScript, production build and isolated editor
         run: |
           npm run check
           npm run build
+          node_modules/.bin/astro build --root tests/editor
       - name: Proposal contract
         run: npm run test:content
       - name: Disposable D1 migrations, integrity, atomicity and concurrent edits
         run: npm run test:db
-      - name: Offline Google OIDC, revocation, editorial permissions and public lifecycle
+      - name: Offline OIDC, users, sessions, panel SSR, editor conflicts, publishing and sharing
         run: npm run test:auth
       - name: Nine published D1 proposals on the local production build
         run: |
@@ -123,11 +124,11 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [[ "$BASE" =~ ^0+$ ]]; then BASE=$(git hash-object -t tree /dev/null); fi
-          changes=$(git diff --name-only "$BASE" HEAD -- src/lib/db/ src/lib/content/ migrations/ drizzle.config.ts tests/scale/)
+          changes=$(git diff --name-only "$BASE" HEAD -- src/lib/db/ src/lib/content/ src/lib/admin/ migrations/ drizzle.config.ts tests/scale/)
           if [[ -n "$changes" ]]; then
             echo 'scale=true' >> "$GITHUB_OUTPUT"
           fi
-      - name: Local D1 scale (5k, 10k, 20k)
+      - name: Local D1 scale with plain and rich revisions (5k, 10k, 20k)
         if: steps.scope.outputs.scale == 'true'
         run: |
           node tests/fixtures/baseline/server.mjs &
@@ -135,3 +136,4 @@ jobs:
           trap 'kill "$fixtures" 2>/dev/null || true' EXIT
           curl -fsS --retry-connrefused --retry 30 --retry-delay 1 --max-time 5 http://127.0.0.1:4319/api/projects -o /dev/null
           node tests/scale/run.mjs
+          node tests/scale/run.mjs --rich

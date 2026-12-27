@@ -4,9 +4,12 @@ import { createHash, randomUUID } from "node:crypto";
 export const operators = [randomUUID(), randomUUID()];
 export const slug = i => `fachada-local-${String(i).padStart(5, "0")}`;
 const description = "Letras de aluminio con frente de acrílico, iluminación interior y montaje sobre fachada. ".repeat(3);
+const formatted = JSON.stringify({ version: 1, lines: [{ bullet: true,
+  runs: [0, 1, 2].map(i => ({ text: description.slice(i * description.length / 3, (i + 1) * description.length / 3),
+    bold: i === 0, italic: i === 1 })) }] });
 
 // Solo para la carga histórica. Ejecuta las transiciones de 3B con triggers e índices activos.
-export async function seed(db, start, end) {
+export async function seed(db, start, end, rich = false) {
   if (!start) {
     for (const [i, id] of operators.entries()) {
       await db.prepare("INSERT INTO user(id,name,email,status,role) VALUES (?,?,?,'active',?)")
@@ -57,6 +60,10 @@ export async function seed(db, start, end) {
     for (const [j, round] of rounds.entries()) {
       insert("project_revisions", "id,project_id,revision_number,name,description,edit_version,created_by,updated_by,created_at,updated_at", round.revisions);
       insert("revision_assets", "revision_id,project_id,asset_id,kind,position,alt_text", round.links);
+      if (rich) {
+        insert("revision_options", "revision_id,rich_text,cover_id,bloom",
+          round.ids.map((id, i) => [id, formatted, round.links[i * 8 + 3][2], j % 2 ? "off" : "on"]));
+      }
       const update = set => batch.push(db.prepare(`UPDATE project_revisions SET ${set}
         WHERE id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(round.ids)));
       update("state='published',published_by=created_by,published_at=created_at+120");
@@ -68,7 +75,7 @@ export async function seed(db, start, end) {
     await db.batch(batch);
   }
   for (const [table, multiplier] of Object.entries({
-    projects: 1, assets: 10, project_revisions: 4, revision_assets: 32, project_events: 10,
+    projects: 1, assets: 10, project_revisions: 4, revision_assets: 32, project_events: 10, revision_options: rich ? 4 : 0,
   })) {
     assert.equal(await db.prepare(`SELECT count(*) AS n FROM ${table}`).first("n"), end * multiplier);
   }

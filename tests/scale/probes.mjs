@@ -6,11 +6,13 @@ import { fixtures } from "./proposals.mjs";
 import { publishedQuery, readPublishedProposal } from "../../src/lib/content/d1.ts";
 import { operators } from "./operators.mjs";
 import { syntheticActor } from "../actors.mjs";
+import { listQuery, parseFilters } from "../../src/lib/admin/projects.ts";
+import { SQLiteSyncDialect } from "drizzle-orm/sqlite-core";
 
 const samples = 20;
 const percentile = (values, p) => values.toSorted((a, b) => a - b)[Math.ceil(p * values.length) - 1];
 
-export async function probes(db, n) {
+export async function probes(db, n, rich = false) {
   const metrics = {}, plans = {};
   function record(label, results, start) {
     const sum = field => results.reduce((total, r) => total + r.meta[field], 0);
@@ -64,8 +66,29 @@ export async function probes(db, n) {
   assert.equal(live.images.length, 6);
   assert.equal(live.videos.length, 1);
   assert.ok(live.model && live.name.endsWith("· 4"));
+  if (rich) {
+    assert.equal(live.cover, live.images[1]);
+    assert.equal(live.bloom, "off");
+    assert.equal(live.lines[0].runs.length, 3);
+  }
   assert.equal(await measurePublic("missing", 0, "no-existe"), null);
   assert.ok(await measurePublic("archivedPublic", 8, slug(n)));
+
+  const dialect = new SQLiteSyncDialect();
+  for (const [label, params, expected] of [
+    ["panel", {}, 26],
+    ["panelLink", { q: `https://projects.invalid/preview/${target}` }, 1],
+    ["panelName", { q: `Letras luminosas · ${target}` }, 1],
+    ["panelSlug", { q: target }, 1],
+    ["panelAZ", { sort: "name" }, 26],
+    ["panelArchived", { view: "archived" }, 26],
+    ["panelCreated", { sort: "created" }, 26],
+    ["panelNoDraft", { status: "Borrador" }, 0],
+  ]) {
+    const { sql, params: args } = dialect.sqlToQuery(listQuery(parseFilters(new URLSearchParams(params))));
+    const rows = await query(label, expected, sql, ...args);
+    if (label === "panelLink") assert.equal(`https://media.example.invalid/${rows[0].image}`, live.cover ?? live.images[0]);
+  }
 
   const users = (await db.prepare("SELECT id FROM user ORDER BY name").all()).results;
   const [admin, employee] = await Promise.all(users.map(row => syntheticActor(db, row.id)));
@@ -84,6 +107,9 @@ export async function probes(db, n) {
       }, user, { projectId, ...command });
     };
     const createdId = randomUUID();
+    const write = { action: "write", name: "Guardado integrado", media: [], bloom: "auto", coverId: null,
+      richText: { version: 1, lines: [{ bullet: true, runs: [{ text: "Prueba", bold: true, italic: true }] }] } };
+    await run("editorCreate", randomUUID(), { ...write, base: null });
     const created = await run("create", createdId, { action: "create", slug: `nuevo-${i}` });
     const assetStart = performance.now();
     const assets = await db.batch(Array.from({ length: 10 }, (_, k) => {
@@ -113,7 +139,13 @@ export async function probes(db, n) {
     const discarded = await run("discard", id, { ...restored, action: "discard" });
     const archived = await run("archive", id, { ...discarded, action: "archive" }, admin);
     const active = await run("unarchive", id, { ...archived, action: "unarchive" }, admin);
-    await run("unpublish", id, { ...active, action: "unpublish", revisionId: saved.revisionId }, admin);
+    const kept = await run("unpublish", id, { ...active, action: "unpublish", revisionId: saved.revisionId }, admin);
+    const { lockVersion: version, revisionId, editVersion } = kept;
+    const edited = await run("editorUpdate", id, { ...write, media, bloom: "off",
+      coverId: media.find(file => file.kind === "image").assetId,
+      base: { lockVersion: version, draft: { revisionId, editVersion } } });
+    const liveVersion = await run("editorPublish", id, { ...edited, action: "publish" });
+    await run("editorWithdraw", id, { ...liveVersion, action: "unpublish", revisionId: edited.revisionId }, admin);
   }
   await operators(db, [admin, employee]);
   const equivalence = await fixtures(db, employee);
