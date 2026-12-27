@@ -1,0 +1,39 @@
+---
+import Icon from "./Icon.astro";
+---
+<dialog id="distribution" aria-labelledby="distribution-title">
+  <form class="flex" method="dialog">
+    <b id="distribution-title">Compartir propuesta</b>
+    <button class="plain" aria-label="Cerrar"><Icon name="close" /></button>
+  </form>
+  <p id="live-name"></p>
+  <div id="share-options" hidden>
+    <button id="copy-link"><Icon name="link" />Copiar enlace</button>
+    <button id="whatsapp"><Icon name="message" />Compartir por WhatsApp</button>
+    <button id="qr"><Icon name="qr" />Descargar código QR <small>PNG</small></button>
+  </div>
+  <input id="manual-copy" readonly hidden aria-label="Enlace publicado" />
+  <div id="compose" hidden>
+    <label for="message">Mensaje de WhatsApp</label>
+    <textarea id="message" rows="8"></textarea>
+    <div class="flex">
+      <button id="back-options">Volver</button>
+      <a class="primary" id="open-whatsapp" target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a>
+    </div>
+  </div>
+  <small role="status"></small>
+</dialog>
+<style>
+  #distribution { max-height: 90dvh; }
+  p { margin: 6px 0 18px; font-size: 14px; overflow-wrap: anywhere; }
+  #share-options, #compose { display: grid; gap: 10px; }
+  #share-options button { justify-content: start; min-height: 46px; text-align: left; }
+  button small { margin-left: auto; }
+  [role="status"]:not(:empty), input { display: block; margin-top: 12px; }
+  label { font-weight: 600; font-size: 13px; }
+  textarea { box-sizing: border-box; width: 100%; min-width: 0; padding: 12px; resize: vertical;
+    color: var(--ink); background: var(--bg); font: inherit; font-size: 16px; line-height: 1.45;
+    border-radius: 10px; border: 1px solid var(--field-line); }
+  #compose .flex { flex-wrap: wrap; justify-content: end; }
+  a:not([href]) { opacity: .55; cursor: default; }
+</style>

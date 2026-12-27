@@ -8,6 +8,8 @@
   },
   "scripts": {
     "dev": "astro dev --host 127.0.0.1",
+    "demo:panel": "node tests/identity.mjs --panel",
+    "demo:editor": "cd tests/editor && astro build && astro preview --host 127.0.0.1 --port 4330",
     "check": "wrangler types && astro check && tsc --noEmit",
     "build": "astro build",
     "preview": "wrangler dev --local --ip 127.0.0.1 --port 8787",
@@ -32,6 +34,7 @@
     "better-auth": "1.7.31",
     "drizzle-orm": "0.45.4",
     "postprocessing": "6.37.2",
+    "qrcode-generator": "2.0.4",
     "tailwindcss": "4.3.5",
     "three": "0.172.0"
   },

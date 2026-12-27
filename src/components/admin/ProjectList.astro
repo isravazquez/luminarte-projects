@@ -1,0 +1,104 @@
+---
+import { listing, states, type Filters, type Results, type Viewer } from "@lib/admin/projects";
+import Icon from "./Icon.astro";
+import Shell from "./Shell.astro";
+import Distribution from "./Distribution.astro";
+interface Props extends Results { filters: Filters; viewer: Viewer; nonce: string }
+const { projects, filters, owners, previous, next, viewer, nonce } = Astro.props;
+const { archived, status, owner, days, sort, q } = filters;
+const filtered = !!(status || owner || days);
+const reset = archived ? `${listing}?view=archived` : listing;
+const title = archived ? "Archivados" : "Proyectos";
+const Entry = archived ? "button" : "a";
+const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+const elapsed = (m: number) => m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 1440)} d`;
+---
+<Shell {title} {archived} {viewer} {nonce}>
+  <div class="flex title">
+    <h1>{title} <small id="count" title="En esta página">{projects.length}</small></h1>
+    <a class="primary mobile" href={`${listing}/new`}><Icon name="plus" />Nuevo</a>
+  </div>
+  <form action={listing} id="query">
+  {archived && <input type="hidden" name="view" value="archived" />}
+  <div class="flex tools">
+    <div class="flex search">
+      <button class="plain" aria-label="Buscar"><Icon name="search" /></button>
+      <input type="search" name="q" maxlength="512" value={q} aria-label="Buscar por nombre, slug o enlace" placeholder="Buscar por nombre o enlace" />
+    </div>
+    <button type="button" id="filter-toggle" class:list={{filtered}} aria-expanded={filtered} aria-controls="filters"><Icon name="filter" />Filtros</button>
+    <div class="spacer"></div>
+    <select id="sort" name="sort" aria-label="Ordenar">
+      <option value="modified">Última modificación</option>
+      <option value="created" selected={sort === "created"}>Creación</option>
+      <option value="name" selected={sort === "name"}>Nombre A-Z</option>
+    </select>
+    <div class="flex toggle" role="group" aria-label="Vista">
+      <button type="button" class="plain" data-view-option="list" aria-label="Lista" title="Lista"><Icon name="list" /></button>
+      <button type="button" class="plain" data-view-option="grid" aria-label="Tarjetas" title="Tarjetas"><Icon name="grid" /></button>
+    </div>
+  </div>
+  <div id="filters" class="flex" hidden={!filtered}>
+    <select aria-label="Estado" name="status">
+      <option value="">Estado</option>{states.map(s => <option selected={status === s}>{s}</option>)}
+    </select>
+    <select aria-label="Responsable" name="owner">
+      <option value="">Responsable</option>
+      {owners.map(u => <option value={u.id} selected={owner === u.id}>{u.name}</option>)}
+    </select>
+    <select aria-label="Fecha" name="days">
+      <option value="">Fecha</option><option value="1" selected={days === "1"}>Últimas 24 h</option>
+      <option value="7" selected={days === "7"}>Últimos 7 días</option><option value="30" selected={days === "30"}>Últimos 30 días</option>
+    </select>
+    <button>Aplicar</button>
+    <a href={reset}>Limpiar</a>
+  </div>
+  </form>
+  <div class="row heading" aria-hidden="true">
+    <b>Proyecto</b><b>Estado</b><b class="owner">Responsable</b><b class="date">Modificado</b><b>Acciones</b>
+  </div>
+  <ul id="rows" role="list" aria-label={title}>
+    {projects.map(p => (
+      <li class="row" data-project={p.name} data-status={p.status} data-owner={p.owner}
+        data-manage={viewer.role === "admin" ? JSON.stringify(p.management) : undefined}>
+        <Entry class="entry plain" href={archived ? undefined : `${listing}/${p.id}`} data-details={archived || undefined} title={p.name}>
+          {p.thumbnail && <img class="thumb" src={p.thumbnail} width="820" height="460" alt="" loading="lazy" />}
+          <span class="thumb placeholder" aria-hidden="true"><Icon name="folder" /></span>
+          <b>{p.name}</b>
+        </Entry>
+        <span class="status">{p.status}</span>
+        <span class="owner flex" title={p.owner}><span class="avatar" aria-hidden="true">{initials(p.owner)}</span>{p.owner.split(" ")[0]}</span>
+        <small class="date">Hace {elapsed(p.minutes)}</small>
+        <div class="flex actions">
+          {p.href && (
+            <button class="plain" aria-label={`Compartir publicación de ${p.name}`} title="Compartir"
+              data-share={p.href}><Icon name="share" /></button>
+          )}
+          <button class="plain" aria-label={`Opciones de ${p.name}`} title="Opciones" data-details><Icon name="more" /></button>
+        </div>
+      </li>
+    ))}
+  </ul>
+  {!projects.length && <p id="empty">Sin proyectos para mostrar. <a href={reset}>Ver todos</a></p>}
+  {(previous || next) && <div class="pagination flex">
+    {previous && <a rel="prev" href={previous}>Anterior</a>}
+    {next && <a rel="next" href={next}>Siguiente</a>}
+  </div>}
+  <Distribution />
+</Shell>
+<script>
+  import "./distribution";
+  const filters = document.querySelector<HTMLElement>("#filters")!;
+  const toggle = document.querySelector<HTMLButtonElement>("#filter-toggle")!;
+  const sort = document.querySelector("#sort")!;
+  const compact = matchMedia("(max-width: 640px)");
+  function sortLabel() {
+    sort.querySelector("option")!.textContent = compact.matches ? "Recientes" : "Última modificación";
+  }
+  sortLabel();
+  compact.addEventListener("change", sortLabel);
+  toggle.addEventListener("click", () => {
+    filters.hidden = !filters.hidden;
+    toggle.setAttribute("aria-expanded", String(!filters.hidden));
+  });
+  sort.addEventListener("change", () => sort.closest("form")?.requestSubmit());
+</script>

@@ -1,0 +1,74 @@
+---
+import { listing, type Viewer } from "@lib/admin/projects";
+import Brand from "./Brand.astro";
+import Icon from "./Icon.astro";
+import Page from "./Page.astro";
+interface Props { title: string; archived: boolean; nonce: string; viewer: Viewer }
+const { title, archived, nonce, viewer } = Astro.props;
+const admin = viewer.role === "admin";
+const users = Astro.url.pathname === "/admin/users";
+const role = admin ? "Administrador" : "Empleado";
+const initials = viewer.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+---
+<Page {title} {nonce}>
+  <a class="skip" href="#main">Ir al contenido</a>
+  <aside id="sidebar" aria-label="Panel" data-expiry={viewer.expiresAt}>
+    <button class="plain mobile dismiss" aria-label="Cerrar menú"><Icon name="close" /></button>
+    <Brand />
+    <img class="mark" src="/favicon.png" width="38" height="38" alt="LuminArte Projects" />
+    <a class="primary" href={`${listing}/new`} title="Nuevo proyecto" aria-label="Nuevo proyecto">
+      <Icon name="plus" /><span>Nuevo proyecto</span>
+    </a>
+    <nav aria-label="Principal">
+      <a href={listing} aria-current={!archived && !users ? "page" : undefined} title="Proyectos" aria-label="Proyectos">
+        <Icon name="folder" /><span>Proyectos</span>
+      </a>
+      {admin && <a href={`${listing}?view=archived`} aria-current={archived ? "page" : undefined} title="Archivados" aria-label="Archivados">
+        <Icon name="box" /><span>Archivados</span>
+      </a>}
+      {admin && <a href="/admin/users" title="Usuarios" aria-label="Usuarios" aria-current={users ? "page" : undefined}>
+        <Icon name="users" /><span>Usuarios</span>
+      </a>}
+    </nav>
+    <button class="plain appearance" aria-label="Apariencia" title="Apariencia"><Icon name="sun" /><span>Apariencia</span></button>
+    <form method="post" action="/api/auth/sign-out">
+      <button class="plain" title="Cerrar sesión" aria-label="Cerrar sesión"><Icon name="logout" /><span>Cerrar sesión</span></button>
+    </form>
+    <hr />
+    <div class="flex profile" title={`${viewer.name} · ${role}`}>
+      <div class="avatar">{initials}</div><span><b>{viewer.name}</b><br /><small>{role}</small></span>
+    </div>
+  </aside>
+  <main id="main">
+    <header class="flex">
+      <button id="menu" class="plain" aria-label="Menú" aria-controls="sidebar" title="Menú"><Icon name="side" /></button>
+      LuminArte <span>/</span> {title}
+      <button class="plain appearance" aria-label="Apariencia" title="Apariencia"><Icon name="sun" /></button>
+    </header>
+    <slot />
+  </main>
+  <div id="feedback" role="status"></div>
+  <dialog id="appearance" aria-labelledby="appearance-title">
+    <form method="dialog" class="flex">
+      <b id="appearance-title">Apariencia</b>
+      <button class="plain" aria-label="Cerrar"><Icon name="close" /></button>
+    </form>
+    <hr />
+    {["Sistema", "Claro", "Oscuro"].map((label, i) => (
+      <button class="plain" data-theme-option={["system", "light", "dark"][i]}><Icon name="sun" />{label}</button>
+    ))}
+  </dialog>
+  <dialog id="detail" aria-labelledby="detail-title">
+    <form method="dialog" class="flex">
+      <b id="detail-title"></b>
+      <button class="plain" aria-label="Cerrar"><Icon name="close" /></button>
+    </form>
+    <hr />
+    <div class="detail-media"></div>
+    <p></p>
+    <div id="detail-actions"></div>
+  </dialog>
+</Page>
+<script>
+  import "./shell";
+</script>

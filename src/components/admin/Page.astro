@@ -1,0 +1,25 @@
+---
+import "../../styles/admin.css";
+interface Props { title: string; nonce: string }
+---
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <link rel="icon" href="/favicon.png" />
+    <title>{Astro.props.title} · LuminArte Projects</title>
+    <script is:inline nonce={Astro.props.nonce}>
+      document.documentElement.dataset.view = "grid";
+      // Aplicar preferencias antes de pintar. Sin selección, manda el sistema.
+      try {
+        for (const key of ["theme", "view", "sidebar"]) {
+          const value = localStorage.getItem("luminarte.admin." + key);
+          if (value) document.documentElement.dataset[key] = value;
+        }
+      } catch { /* Navegación sin almacenamiento. */ }
+    </script>
+  </head>
+  <body><slot /></body>
+</html>

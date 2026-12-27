@@ -1,0 +1,10 @@
+---
+import Proposal from "@components/Proposal.astro";
+import model from "../../../fixtures/baseline/lit.glb?url&no-inline";
+import video from "../../../fixtures/baseline/test.mp4?url&no-inline";
+import photo from "../../../panel/public/examples/0.webp?url&no-inline";
+---
+<Proposal project={{
+  slug: "local", name: "Letras LU", description: "Vista local",
+  model, images: [photo], videos: [video],
+}} />

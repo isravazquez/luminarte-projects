@@ -93,5 +93,6 @@ export async function authorizedSession(auth: ReturnType<typeof createAuth>, db:
   const current = await db.prepare(`SELECT u.role FROM active_google u JOIN session s ON s.user_id=u.id
     WHERE u.id=? AND s.id=? AND s.expires_at>unixepoch('subsecond')*1000`)
     .bind(actor.userId, actor.sessionId).first<{ role: "admin" | "employee" }>();
-  return current ? { ...actor, role: current.role } : null;
+  return current ? { ...actor, role: current.role, name: session.user.name,
+    expiresAt: session.session.expiresAt.getTime() } : null;
 }

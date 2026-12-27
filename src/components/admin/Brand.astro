@@ -1,0 +1,16 @@
+<div class="brand">
+  <!-- En superficies claras, cambiar el blanco del original a tinta y conservar el rojo. -->
+  <svg aria-hidden="true" width="0" height="0" style="position:absolute">
+    <filter id="brand-ink" color-interpolation-filters="sRGB">
+      <feColorMatrix values="1.24 -.44 -.70 0 0  0 .98 -.88 0 0  0 -.96 1.13 0 0  0 0 0 1 0"/>
+    </filter>
+  </svg>
+  <img src="/logo.avif" width="148" height="30" alt="LuminArte" />
+  <span>Projects</span>
+</div>
+<style>
+  .brand { text-align: center; }
+  img { display: block; margin: auto; filter: var(--brand-filter); }
+  span { display: block; font-size: 9px; font-weight: 700; letter-spacing: 5px; padding-left: 5px;
+    text-transform: uppercase; color: var(--muted); margin-top: 8px; }
+</style>

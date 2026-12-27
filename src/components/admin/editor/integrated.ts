@@ -1,0 +1,359 @@
+import { projectSlug } from "@lib/admin/document";
+import type { EditorData } from "@lib/admin/editor";
+import { recover, visualEditor } from "./description";
+import { mediaEditor, releaseUnused } from "./media";
+import { preview, type Media } from "./preview";
+import "../distribution";
+import { projectActions } from "../projectActions";
+
+const $ = <T extends HTMLElement = HTMLButtonElement>(id: string) => document.getElementById(id) as T;
+const header = document.querySelector<HTMLElement>("[data-editor]")!;
+const data: EditorData = JSON.parse(header.dataset.editor!);
+header.removeAttribute("data-editor");
+const { work, userId } = data;
+const listing = "/admin/projects";
+const body = document.body;
+const dialog = document.querySelector("dialog")!;
+const content = $("content");
+const name = $<HTMLInputElement>("name");
+const description = visualEditor($("description"), lines => {
+  work.description = lines;
+  textChanged();
+}, notify);
+const get = () => work;
+const render = preview(get, inspect, notify);
+const media = mediaEditor({ get, change: () => update(), notify, open, action, inspect,
+  release: () => releaseUnused([work]) });
+let baseline = JSON.stringify(work);
+let dirty = false;
+let saving = false;
+let publishing = false;
+let leaving = false;
+let timer = 0;
+
+function notify(message: string) {
+  $("feedback").textContent = message;
+  clearTimeout(timer);
+  timer = window.setTimeout(() => { $("feedback").textContent = ""; }, 3600);
+}
+function open(title: string, message?: string) {
+  $("dialog-title").textContent = title;
+  content.replaceChildren();
+  if (message) {
+    const p = document.createElement("p");
+    p.textContent = message;
+    content.appendChild(p);
+  }
+  dialog.showModal();
+}
+function action(label: string, run: () => void, primary = false) {
+  const button = document.createElement("button");
+  button.textContent = label;
+  if (primary) button.className = "primary";
+  button.onclick = () => { dialog.close(); run(); };
+  content.appendChild(button);
+}
+dialog.addEventListener("close", () => {
+  if (!dialog.open) content.replaceChildren();
+});
+function inspect(item: Media) {
+  if (!item.url) return notify("Archivo sin vista previa");
+  if (item.kind === "model") {
+    body.classList.add("viewing");
+    setFull(true);
+    $("switch").textContent = "Volver al editor";
+    document.querySelector("iframe")?.contentWindow?.scrollTo(0, 0);
+    return;
+  }
+  open(item.name);
+  const el = document.createElement(item.kind === "video" ? "video" : "img");
+  el.src = item.url;
+  if (el instanceof HTMLVideoElement) el.controls = true;
+  else el.alt = item.name;
+  content.appendChild(el);
+}
+function update(withMedia = true) {
+  dirty = JSON.stringify(work) !== baseline;
+  const state = publishing ? "Publicando…" : saving ? "Guardando…" : dirty ? "Sin guardar" : !data.base ? "Nuevo" :
+    data.published ? data.base.draft ? "Con cambios" : "Publicado" : data.base.draft ? "Borrador" : "Sin publicar";
+  $("state").textContent = state;
+  $("state").parentElement!.dataset.status = state;
+  $("slug").textContent = `/preview/${data.permanent ?? (!dirty && data.slug ? data.slug : projectSlug(work.name, data.id))}`;
+  $("slug").title = data.permanent ? "Enlace permanente" : "Se fija al publicar";
+  $("save").disabled = saving || publishing || (!dirty && !!data.base);
+  $("options").disabled = saving || publishing;
+  $("publish").disabled = saving || publishing || !data.base?.draft || dirty || !work.name.trim() ||
+    work.media.some(m => m.url.startsWith("blob:"));
+  $("publish").textContent = data.published ? "Actualizar" : "Publicar";
+  $("publish").title = dirty ? "Guarda los cambios antes de publicar" :
+    !data.base?.draft ? "No hay un borrador guardado" : data.published ? "Actualizar publicación" : "Publicar borrador";
+  $("shareBtn").disabled = !data.published || publishing;
+  if (data.published && data.permanent) $("shareBtn").dataset.share = `/preview/${data.permanent}`;
+  if (withMedia) media();
+  render(withMedia);
+}
+
+// Al caducar la sesión se pierde history.state. Recuperar solo en la misma
+// pestaña y con la misma cuenta, sin pasar ni textos ni identificadores en la URL.
+const resume = `luminarte.editor.resume.${userId}`;
+if (!data.base) {
+  if (history.state?.owner === userId && typeof history.state?.draftId === "string") data.id = history.state.draftId;
+  else {
+    try {
+      const id = sessionStorage.getItem(resume);
+      if (id && /^[a-f0-9-]{36}$/.test(id)) data.id = id;
+      sessionStorage.removeItem(resume);
+    } catch { /* Navegación privada sin almacenamiento. */ }
+    history.replaceState({ owner: userId, draftId: data.id }, "");
+  }
+}
+const key = `luminarte.editor.v1.${userId}.${data.id}`;
+const lifetime = 60 * 60 * 1000;
+function forget() {
+  $("recover").hidden = true;
+  try { sessionStorage.removeItem(key); } catch { /* Sin almacenamiento local. */ }
+}
+function textChanged() {
+  $("recover").hidden = true;
+  work.name = name.value;
+  name.setCustomValidity("");
+  update(false);
+  if (!dirty) return forget();
+  try {
+    sessionStorage.setItem(key, JSON.stringify({
+      name: work.name, lines: work.description, base: data.base, expires: Date.now() + lifetime,
+    }));
+  } catch { notify("No hay recuperación local disponible. Guarda antes de salir."); }
+}
+function offerRecovery() {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return;
+    const item = JSON.parse(raw);
+    const lines = recover(item.lines);
+    if (!lines || typeof item.name !== "string" || item.name.length > 160 ||
+        !Number.isFinite(item.expires) || Date.now() >= item.expires) return forget();
+    const stale = JSON.stringify(item.base) !== JSON.stringify(data.base);
+    const prompt = $("recover");
+    const [restore, discard] = prompt.querySelectorAll("button");
+    prompt.hidden = false;
+    if (stale) prompt.querySelector("span")!.textContent = "La versión guardada cambió. Recupera tu texto como copia.";
+    restore.onclick = () => {
+      if (Date.now() >= item.expires) return forget();
+      name.value = item.name;
+      description.set(lines);
+      work.description = lines;
+      // La recuperación nunca hereda silenciosamente una versión más reciente.
+      if (stale) data.base = item.base;
+      prompt.hidden = true;
+      textChanged();
+      if (stale) conflict();
+    };
+    discard.onclick = forget;
+  } catch { forget(); }
+}
+function conflict() {
+  open("El proyecto cambió", "Tus cambios siguen aquí. Guarda una copia o carga la última versión para sustituirlos.");
+  action("Guardar una copia independiente", () => void save(true), true);
+  action("Cargar última versión", () => {
+    forget();
+    leaving = true;
+    location.replace(`${listing}/${data.id}`);
+  });
+}
+
+async function save(copy = false) {
+  if (saving || publishing || (!copy && $("save").disabled)) return;
+  name.setCustomValidity(name.value.trim() ? "" : "Escribe el nombre del proyecto");
+  if (!name.checkValidity()) {
+    body.classList.remove("viewing");
+    setFull(false);
+    $("switch").textContent = "Ver propuesta";
+    name.reportValidity();
+    return;
+  }
+  if ($("drop").hasAttribute("aria-busy")) return notify("Espera a que termine la lectura de los archivos");
+  if (work.media.some(m => m.url.startsWith("blob:"))) {
+    open("Archivos solo locales", "Las cargas aún no están disponibles. Quita los archivos locales para guardar el borrador.");
+    return;
+  }
+  const projectId = copy ? crypto.randomUUID() : data.id;
+  const positions = { image: 0, video: 0, model: 0 };
+  const command = {
+    action: "write", projectId, base: copy ? null : data.base, copyFrom: copy ? data.id : undefined,
+    name: name.value.trim(), richText: { version: 1, lines: work.description },
+    coverId: work.cover ?? null, bloom: !work.automaticBloom && work.media.some(m => m.kind === "model")
+      ? work.bloom ? "on" : "off" : "auto",
+    media: work.media.map(({ id, kind, altText }) => ({ assetId: id, kind, position: positions[kind]++, altText: altText ?? null })),
+  };
+  saving = true;
+  const fields = document.querySelector<HTMLElement>(".fields")!;
+  fields.inert = true;
+  update(false);
+  try {
+    const response = await fetch("/api/editorial", {
+      method: "POST", credentials: "same-origin", redirect: "error",
+      headers: { "Content-Type": "application/json", "X-Editor-User": userId },
+      body: JSON.stringify(command),
+    });
+    if (response.status === 401 || response.status === 403) {
+      open("Acceso no disponible", "Conserva esta pestaña y vuelve a iniciar sesión con la misma cuenta.");
+      action("Abrir acceso", () => window.open("/login", "_blank", "noopener"));
+      return;
+    }
+    const result = await response.json().catch(() => null) as Record<string, unknown> | null;
+    if (!response.ok) {
+      if (!copy && response.status === 409 && (result?.code === "conflict" || result?.code === "draft")) return conflict();
+      open("No se guardó el borrador", typeof result?.message === "string" ? result.message :
+        "Revisa los datos y el tamaño de la descripción. Tus cambios siguen aquí.");
+      return;
+    }
+    if (typeof result?.revisionId !== "string" || typeof result.lockVersion !== "number" || typeof result.editVersion !== "number") {
+      throw new Error("Guardado sin confirmar");
+    }
+    forget();
+    if (copy) {
+      leaving = true;
+      location.replace(`${listing}/${projectId}`);
+      return;
+    }
+    data.base = { lockVersion: result.lockVersion,
+      draft: { revisionId: result.revisionId, editVersion: result.editVersion } };
+    name.value = work.name = command.name;
+    data.slug = data.permanent ?? projectSlug(command.name, projectId);
+    baseline = JSON.stringify(work);
+    document.querySelector("h1")!.textContent = "Editar proyecto";
+    history.replaceState(null, "", `${listing}/${projectId}`);
+    notify("Borrador guardado");
+  } catch {
+    open("Guardado sin confirmar", "Tus cambios siguen aquí. Comprueba la versión guardada antes de volver a intentarlo.");
+  } finally {
+    fields.inert = false;
+    saving = false;
+    update(false);
+  }
+}
+
+name.value = work.name;
+name.oninput = textChanged;
+description.set(work.description);
+document.querySelector("h1")!.textContent = data.base ? "Editar proyecto" : "Nuevo proyecto";
+$("save").onclick = () => void save();
+$("projects").onclick = () => location.assign(listing);
+async function publish() {
+  const { base, slug } = data;
+  if (!base?.draft || !slug || $("publish").disabled || publishing) return;
+  if ($("drop").hasAttribute("aria-busy")) return notify("Espera a que termine la lectura de los archivos");
+  const fields = document.querySelector<HTMLElement>(".fields")!;
+  fields.inert = true;
+  publishing = true;
+  update(false);
+  try {
+    const response = await fetch("/api/editorial", {
+      method: "POST", credentials: "same-origin", redirect: "error",
+      headers: { "Content-Type": "application/json", "X-Editor-User": userId },
+      body: JSON.stringify({ action: "publish", projectId: data.id, lockVersion: base.lockVersion, ...base.draft }),
+    });
+    const result = await response.json().catch(() => null) as Record<string, unknown> | null;
+    if (response.status === 401 || response.status === 403) {
+      open("Acceso no disponible", "Vuelve a iniciar sesión con la misma cuenta.");
+      action("Abrir acceso", () => window.open("/login", "_blank", "noopener"));
+      return;
+    }
+    if (response.status === 409 && result?.code === "conflict") return conflict();
+    if (!response.ok && response.status < 500) {
+      open("No se publicó la propuesta", typeof result?.message === "string" ? result.message : "Revisa el borrador.");
+      return;
+    }
+    if (!response.ok || result?.revisionId !== null || result.lockVersion !== base.lockVersion + 1) {
+      throw Error("Publicación sin confirmar");
+    }
+    notify(data.published ? "Publicación actualizada" : "Propuesta publicada");
+    data.permanent = slug;
+    data.published = true;
+    data.liveId = base.draft.revisionId;
+    data.base = { lockVersion: result.lockVersion, draft: null };
+  } catch {
+    open("Publicación sin confirmar", "Comprueba la versión vigente antes de volver a intentarlo.");
+    action("Recargar proyecto", () => location.reload());
+  } finally {
+    publishing = false;
+    fields.inert = false;
+    update(false);
+  }
+}
+$("publish").onclick = () => {
+  if (!data.published) return void publish();
+  open("¿Actualizar la publicación?", "La propuesta guardada sustituirá a la versión visible en el mismo enlace.");
+  action("Actualizar publicación", () => void publish(), true);
+  action("Cancelar", () => {});
+};
+function theme() {
+  open("Apariencia");
+  for (const [label, value] of [["Sistema", "system"], ["Claro", "light"], ["Oscuro", "dark"]]) {
+    action(label, () => {
+      document.documentElement.dataset.theme = value;
+      try { localStorage.setItem("luminarte.admin.theme", value); } catch { /* Solo esta vista. */ }
+    });
+  }
+}
+$("theme").onclick = theme;
+$("options").onclick = () => {
+  open("Opciones del proyecto");
+  action("Apariencia", theme);
+  if (data.published) action("Compartir propuesta", () => $("shareBtn").click());
+  if (data.admin && data.base) {
+    projectActions((label, run) => action(label, () => {
+      if (dirty || $("drop").hasAttribute("aria-busy")) return notify("Guarda los cambios antes de continuar");
+      run();
+    }), { projectId: data.id, lockVersion: data.base.lockVersion, revisionId: data.liveId, archived: false }, true);
+  }
+  action("Proyectos", () => $("projects").click());
+};
+document.querySelectorAll<HTMLButtonElement>("[data-device]").forEach(button => {
+  button.onclick = () => {
+    body.classList.toggle("phone", button.dataset.device === "phone");
+    for (const el of document.querySelectorAll("[data-device]")) el.setAttribute("aria-pressed", String(button === el));
+  };
+});
+function setFull(full: boolean) {
+  body.classList.toggle("full", full);
+  $("full").ariaLabel = $("full").title = full ? "Salir de pantalla completa" : "Pantalla completa";
+}
+$("full").onclick = () => setFull(!body.classList.contains("full"));
+$("switch").onclick = () => {
+  $("switch").textContent = body.classList.toggle("viewing") ? "Volver al editor" : "Ver propuesta";
+};
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !document.querySelector("dialog[open]")) setFull(false);
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+    event.preventDefault();
+    if (!document.querySelector("dialog[open]")) $("save").click();
+  }
+});
+window.addEventListener("beforeunload", event => {
+  if (!leaving && (dirty || saving || publishing)) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+});
+window.addEventListener("pageshow", event => {
+  if (event.persisted) { leaving = true; location.reload(); }
+});
+const remaining = data.expiresAt - Date.now();
+if (remaining > 60000) window.setTimeout(() => {
+  if (dirty) notify("Tu sesión termina en un minuto. Guarda los cambios.");
+}, remaining - 60000);
+window.setTimeout(() => {
+  if (!data.base && (dirty || !$("recover").hidden)) {
+    try { sessionStorage.setItem(resume, data.id); } catch { /* Sin almacenamiento. */ }
+  }
+  leaving = true;
+  location.replace("/login");
+}, Math.max(0, remaining));
+update();
+offerRecovery();
+try {
+  const notice = sessionStorage.getItem("luminarte.admin.notice");
+  if (notice) { sessionStorage.removeItem("luminarte.admin.notice"); notify(notice); }
+} catch { /* Sin almacenamiento. */ }

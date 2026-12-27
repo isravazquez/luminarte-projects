@@ -11,5 +11,7 @@ export default defineConfig({
   },
   vite: {
     plugins: [tailwindcss()],
+    // Los módulos del panel deben cargarse desde 'self' bajo su CSP.
+    build: { assetsInlineLimit: path => /(?:Shell|ProjectList)\..*\.js$/.test(path) ? false : undefined },
   },
 });

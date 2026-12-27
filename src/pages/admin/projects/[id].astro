@@ -1,0 +1,28 @@
+---
+import { env } from "cloudflare:workers";
+import { z } from "astro/zod";
+import Editor from "@components/admin/editor/Editor.astro";
+import { readEditor, type EditorData } from "@lib/admin/editor";
+import { panelHeaders, panelSession } from "@lib/auth/http";
+
+const viewer = await panelSession(Astro.request);
+if (viewer instanceof Response) return viewer;
+const headers = Astro.response.headers;
+const nonce = panelHeaders(headers, env.MEDIA_ORIGIN);
+const media = new URL(env.MEDIA_ORIGIN).origin;
+headers.set("Content-Security-Policy", headers.get("Content-Security-Policy") +
+  ` blob:; frame-src 'self'; connect-src 'self'; media-src 'self' blob: ${media}`);
+const { id } = Astro.params;
+if (!id || (id !== "new" && !z.uuid().safeParse(id).success)) return new Response(null, { status: 404, headers });
+let data: EditorData | null;
+try {
+  data = await readEditor(env.DB, id, env.MEDIA_ORIGIN, viewer);
+} catch {
+  return new Response("No se pudo abrir el proyecto.", { status: 503, headers });
+}
+if (!data) return new Response("Proyecto no disponible.", { status: 404, headers });
+---
+<Editor {nonce} {data} />
+<script>
+  import "@components/admin/editor/integrated";
+</script>

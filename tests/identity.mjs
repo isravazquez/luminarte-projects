@@ -1,24 +1,29 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { provider } from "../experiments/cloudflare-poc/validation/auth.mjs";
+import { editorTests } from "./editor-identity.mjs";
 
 // Probar el Worker de Astro compilado, sin sockets de salida ni credenciales del entorno.
 const origin = "https://projects.invalid";
+const interactive = process.argv.includes("--panel");
+const panel = interactive ? await import("./panel/local.mjs") : null;
 const google = provider(origin);
 const secret = () => randomBytes(32).toString("hex");
 const gate = secret();
 const server = resolve("dist/server");
 const config = JSON.parse(readFileSync(`${server}/wrangler.json`, "utf8"));
 assert.equal(config.observability.redact_query_string, true);
-const root = mkdtempSync(resolve(".wrangler/identity-"));
+mkdirSync(".wrangler", { recursive: true });
+const root = interactive ? resolve(".wrangler/panel-6f") : mkdtempSync(resolve(".wrangler/identity-"));
 const start = "/api/auth/sign-in/social";
 const callback = "/api/auth/callback/google";
 const logout = "/api/auth/sign-out";
 const session = "/api/auth/session";
+const listing = "/admin/projects";
 const staff = { email: "synthetic.staff@gmail.com", sub: "20002" };
 
 async function exercise(mf, db) {
@@ -43,6 +48,9 @@ async function exercise(mf, db) {
     return value.split(";")[0];
   }).join("; ");
   await check(401, session);
+  for (const path of ["/admin", listing]) {
+    assert.equal((await check(303, path)).headers.get("location"), "/login");
+  }
   await check(404, start, "", "");
   await check(404, "/login", "", "gate=wrong");
   const ticket = cookies(await check(303, "/login", "", `gate=${gate}`));
@@ -70,7 +78,7 @@ async function exercise(mf, db) {
     return [`${callback}?code=${google.issue(q, claims, invalid)}&state=${q.get("state")}`, `${ticket}; ${cookies(response)}`];
   }
   const signed = response => {
-    assert.ok(response.headers.get("location") === origin + session);
+    assert.ok(response.headers.get("location") === origin + listing);
     assert.equal(response.headers.get("referrer-policy"), "no-referrer");
     const token = response.headers.getSetCookie().find(value => value.startsWith("__Secure-better-auth.session_token="));
     assert.ok(token && /Max-Age=3600/i.test(token));
@@ -128,6 +136,39 @@ async function exercise(mf, db) {
   await check(403, ...await begin(staff));
   assert.equal((await (await users(200, admin, change("activate"))).json()).status, "pending");
   const employeeSession = await login(staff);
+  await check(303, "/admin/users");
+  await check(403, "/admin/users", employeeSession);
+  const directory = await check(200, "/admin/users", admin);
+  assert.match(directory.headers.get("cache-control"), /no-store/);
+  assert.match(await directory.text(), /synthetic.staff@gmail.com/);
+  const identity = () => db.prepare(`SELECT u.id,u.email,u.email_verified,u.role,u.status,a.account_id FROM user u
+    JOIN account a ON a.user_id=u.id WHERE u.id=?`).bind(employee.id).first();
+  const originalIdentity = await identity();
+  const rename = { ...change("rename"), name: "Nombre interno" };
+  await users(403, employeeSession, rename);
+  await users(400, admin, { ...rename, email: "synthetic.other@gmail.com" });
+  await users(400, admin, { ...rename, name: " " });
+  await users(409, admin, { ...rename, expected: 1 });
+  await users(200, admin, rename);
+  assert.deepEqual(await identity(), originalIdentity);
+  assert.match(await (await check(200, listing, employeeSession)).text(), /Nombre interno/);
+  await assert.rejects(run("UPDATE user SET status='disabled' WHERE id=?", id), /identity:last_admin/);
+  const panel = async (cookie, query = "") => {
+    const response = await check(200, listing + query, cookie);
+    assert.match(response.headers.get("x-robots-tag"), /noindex/);
+    const html = await response.text();
+    assert.match(html, /src="\/_astro\/Shell\.[^"]+\.js"/);
+    assert.match(html, /src="\/_astro\/ProjectList\.[^"]+\.js"/);
+    assert.ok(!/Demo|example\.com|synthetic\./i.test(html));
+    return html;
+  };
+  assert.equal((await check(303, "/admin", admin)).headers.get("location"), listing);
+  assert.match(await panel(admin), /Sin proyectos/);
+  assert.doesNotMatch(await panel(employeeSession), /Archivados|Usuarios/);
+  await check(403, listing + "?view=archived", employeeSession);
+  await check(400, listing + "?after=invalid", admin);
+  await check(400, listing + "?view=archived&view=", employeeSession);
+  await check(400, listing + "?role=admin", employeeSession);
   await users(403, employeeSession, { ...change("role"), role: "admin" });
   await users(409, admin, change("disable", id));
   await users(409, admin, { ...change("role", id), role: "employee" });
@@ -150,15 +191,29 @@ async function exercise(mf, db) {
   };
   const save = { ...first, projectId, action: "save", name: "Primera", description: "", media: [] };
   await edit(403, employeeSession, save, { "sec-fetch-site": "cross-site" });
-  const saved = await (await edit(200, employeeSession, save)).json();
+  const image = randomUUID();
+  await run(`INSERT INTO assets(id,project_id,kind,storage_key,public_key,original_name,
+    mime_type,size_bytes,sha256,status,uploaded_by) VALUES (?,?,'image',?,'cover.webp','cover.webp',
+    'image/webp',100,?,'ready',?)`, image, projectId, image, "a".repeat(64), id);
+  const saved = await (await edit(200, employeeSession, { ...save,
+    media: [{ assetId: image, kind: "image", position: 0, altText: null }] })).json();
+  assert.doesNotMatch(await panel(employeeSession), /data-share=|<img class="thumb"/);
   await edit(409, employeeSession, save);
-  const publish = version => edit(200, employeeSession, { ...version, projectId, action: "publish" });
+  const publish = version => edit(200, employeeSession, { ...version, projectId, action: "publish" },
+    { "x-editor-user": employee.id });
   await preview(null);
   const live = await (await publish(saved)).json();
   const original = await preview("Primera");
   assert.ok(original === await preview("Primera", admin));
   const draft = await (await edit(200, employeeSession, { projectId, action: "draft", lockVersion: live.lockVersion })).json();
   const changed = await (await edit(200, employeeSession, { ...save, ...draft, name: "Segunda" })).json();
+  for (const q of ["SEGUNDA", "identity-test", origin + "/preview/identity-test?utm=x"]) {
+    const html = await panel(employeeSession, `?q=${encodeURIComponent(q)}&days=1&status=Con+cambios&owner=${employee.id}`);
+    assert.match(html, /data-project="Segunda"/);
+    assert.ok(html.includes('src="https://media.example.invalid/cover.webp"'));
+    assert.ok(html.includes('data-share="/preview/identity-test"'));
+  }
+  assert.match(await panel(admin, "?status=Publicado"), /Sin proyectos/);
   assert.ok(original === await preview("Primera", admin, "?state=draft"));
   const second = await (await publish(changed)).json();
   await preview("Segunda", "", `?revisionId=${first.revisionId}`);
@@ -169,6 +224,8 @@ async function exercise(mf, db) {
   const manage = async (action, { lockVersion }, revisionId) =>
     (await edit(200, admin, { action, projectId, lockVersion, revisionId })).json();
   const archived = await manage("archive", second);
+  assert.match(await panel(employeeSession), /Sin proyectos/);
+  assert.match(await panel(admin, "?view=archived"), /data-project="Segunda"/);
   await preview("Segunda");
   const reopened = await manage("unarchive", archived);
   const restored = await manage("restore", reopened, first.revisionId);
@@ -178,6 +235,7 @@ async function exercise(mf, db) {
   console.log("OK · invitación, roles, autoría de servidor y publicación/republicación por un empleado");
 
   const another = await login({ ...staff, email: "changed@gmail.com" });
+  await editorTests({ db, check, send, edit, admin, employee: employeeSession, adminId: id, employeeId: employee.id });
   await run("CREATE TRIGGER skip_revoke BEFORE DELETE ON session BEGIN SELECT RAISE(IGNORE); END");
   await users(503, admin, change("disable"));
   await check(200, session, another);
@@ -188,26 +246,50 @@ async function exercise(mf, db) {
   await check(401, session, another);
   await check(401, session, employeeSession);
   await edit(401, employeeSession, create);
-  assert.equal(await db.prepare("SELECT published_by FROM project_revisions WHERE state='published'").first("published_by"), employee.id);
+  assert.equal(await db.prepare("SELECT published_by FROM project_revisions WHERE state='published' AND project_id=?")
+    .bind(projectId).first("published_by"), employee.id);
   await manage("unpublish", recovered, restored.revisionId);
+  assert.doesNotMatch(await panel(admin), /data-share=/);
+  await check(404, "/admin/share/identity-test", admin);
+  await db.batch(Array.from({ length: 52 }, (_, i) =>
+    db.prepare("INSERT INTO projects(id,slug,created_by,updated_by) VALUES (?,?,?,?)")
+      .bind(randomUUID(), `page-${100 + i}`, id, id)));
+  for (const sort of ["modified", "created", "name"]) {
+    const names = html => [...html.matchAll(/data-project="([^"]+)"/g)].map(m => m[1]);
+    const follow = (html, rel) => panel(admin, html.match(new RegExp(`rel="${rel}" href="/admin/projects([^"]+)"`))[1].replaceAll("&amp;", "&"));
+    const first = await panel(admin, `?sort=${sort}&q=page-`);
+    const middle = await follow(first, "next");
+    const last = await follow(middle, "next");
+    assert.deepEqual([first, middle, last].map(h => names(h).length), [25, 25, 2]);
+    assert.equal(new Set([first, middle, last].flatMap(names)).size, 52);
+    assert.deepEqual(names(await follow(middle, "prev")), names(first));
+    if (sort === "name") assert.equal(names(first)[0], "page-100");
+  }
+  console.log("OK · panel SSR, roles, estados, enlaces, búsqueda, filtros y cursores");
   await preview(null);
   console.log("OK · enlace público D1, archivo, histórico, recuperación y despublicación");
   const active = await login(staff);
   await users(200, admin, change("revoke"));
   await check(401, session, active);
+  await check(303, listing, active);
   const beforeRole = await login(staff);
   await users(200, admin, { ...change("role"), role: "admin" });
   await check(401, session, beforeRole);
   const promoted = await login(staff);
-  const race = await Promise.all([[admin, id], [promoted, employee.id]].map(([cookie, userId]) =>
+  await users(409, admin, change("disable", id));
+  await users(409, promoted, { ...change("role"), role: "employee" });
+  const race = await Promise.all([[admin, employee.id], [promoted, id]].map(([cookie, userId]) =>
     send("/api/users", cookie, JSON.stringify(change("disable", userId)), { "content-type": "application/json" })));
-  assert.deepEqual(race.map(r => r.status).sort(), [200, 409]);
+  const statuses = race.map(r => r.status).sort();
+  assert.equal(statuses[0], 200);
+  assert.ok([401, 403].includes(statuses[1])); // Antes o después de cargar la sesión de la segunda petición.
   assert.equal(await db.prepare("SELECT count(*) n FROM active_google WHERE role='admin'").first("n"), 1);
-  const remaining = race[0].status === 200 ? promoted : admin;
+  const remaining = race[0].status === 200 ? admin : promoted;
   const forged = remaining.replace(/(session_token=[^.]+\.)./, (_, prefix) =>
     prefix + (remaining.includes(`${prefix}A`) ? "B" : "A"));
   assert.ok(forged !== remaining);
   await check(401, session, forged);
+  await check(303, listing, forged);
   await check(303, logout, forged, "");
   await check(200, session, remaining);
   await run("CREATE TRIGGER fail_logout BEFORE DELETE ON session BEGIN SELECT RAISE(ABORT,'failed'); END");
@@ -221,9 +303,10 @@ async function exercise(mf, db) {
   await check(303, logout, remaining, "");
   await check(401, session, remaining);
   assert.equal(await count("session"), 0);
-  const expiring = await login(race[0].status === 200 ? staff : {});
+  const expiring = await login(race[0].status === 200 ? {} : staff);
   await run("UPDATE session SET expires_at=1");
   await check(401, session, expiring);
+  await check(303, listing, expiring);
   assert.equal(await db.prepare(`SELECT count(*) n FROM account WHERE password IS NOT NULL OR
     access_token IS NOT NULL OR refresh_token IS NOT NULL OR id_token IS NOT NULL OR provider_id!='google'`).first("n"), 0);
   ip++;
@@ -251,14 +334,17 @@ try {
     cf: false, resourcePersistencePath: resolve(root, "v3"),
     d1Databases: { DB: config.d1_databases.find(b => b.binding === "DB").database_id },
     bindings: { ...google.bindings, AUTH_ORIGIN: origin, AUTH_GATE: gate, BETTER_AUTH_SECRET: secret(),
-      MEDIA_ORIGIN: "https://media.example.invalid" },
+      MEDIA_ORIGIN: panel?.local ?? "https://media.example.invalid" },
     outboundService: request => google.respond(request),
   }));
   try {
-    await exercise(mf, await mf.getD1Database("DB"));
+    const db = await mf.getD1Database("DB");
+    if (panel) {
+      await panel.serve({ mf, db, google, origin, gate, staff, claims: process.argv.includes("--employee") ? staff : {} });
+    } else await exercise(mf, db);
   } finally {
     await mf.dispose();
   }
 } finally {
-  rmSync(root, { recursive: true, force: true });
+  if (!interactive) rmSync(root, { recursive: true, force: true });
 }

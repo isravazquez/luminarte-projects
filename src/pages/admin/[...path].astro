@@ -1,0 +1,28 @@
+---
+import { env } from "cloudflare:workers";
+import { panelHeaders, panelSession } from "@lib/auth/http";
+import { listing, parseFilters, readProjects, type Results } from "@lib/admin/projects";
+import ProjectList from "@components/admin/ProjectList.astro";
+
+const viewer = await panelSession(Astro.request);
+if (viewer instanceof Response) return viewer;
+const headers = Astro.response.headers;
+const nonce = panelHeaders(headers, env.MEDIA_ORIGIN);
+headers.set("Content-Security-Policy", headers.get("Content-Security-Policy") + "; connect-src 'self'");
+const fail = (status: number, text: string) => new Response(text, { status, headers });
+if (!Astro.params.path) {
+  headers.set("Location", listing);
+  return new Response(null, { status: 303, headers });
+}
+if (Astro.params.path !== "projects") return fail(404, "No encontrado");
+const filters = parseFilters(Astro.url.searchParams);
+if (!filters) return fail(400, "Filtros no válidos");
+if (filters.archived && viewer.role !== "admin") return fail(403, "Acceso denegado");
+let results: Results;
+try {
+  results = await readProjects(env.DB, filters, env.MEDIA_ORIGIN);
+} catch {
+  return fail(503, "No se pudieron cargar los proyectos. Intenta de nuevo.");
+}
+---
+<ProjectList {viewer} {nonce} {filters} {...results} />

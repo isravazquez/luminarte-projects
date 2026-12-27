@@ -30,19 +30,46 @@ const empty = (status = 404) => new Response(null, { status, headers: privateHea
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: privateHeaders });
 const equal = (a: string, b: string) => Buffer.byteLength(a) === Buffer.byteLength(b) &&
   timingSafeEqual(Buffer.from(a), Buffer.from(b));
-const page = (form: string) => new Response(`<!doctype html><html lang="es"><meta charset="utf-8">
-  <title>Luminarte · Acceso</title><main>${form}</main></html>`,
-  { headers: { ...privateHeaders, "Content-Type": "text/html; charset=utf-8" } });
+export function panelHeaders(headers: Headers, mediaOrigin?: string) {
+  const nonce = crypto.randomUUID();
+  for (const [key, value] of Object.entries(privateHeaders)) headers.set(key, value);
+  // Los formularios POST requieren Origin; no enviar referencias a terceros.
+  headers.set("Referrer-Policy", "same-origin");
+  const media = mediaOrigin ? new URL(mediaOrigin).origin : "";
+  headers.set("Content-Security-Policy", `${privateHeaders["Content-Security-Policy"]}; ` +
+    `script-src 'self' 'nonce-${nonce}'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: ${media}`);
+  return nonce;
+}
+
+function configuration(url: URL, bindings: Bindings & { DB: D1Database }) {
+  const { AUTH_ORIGIN: origin, AUTH_GATE: gate, BETTER_AUTH_SECRET: secret,
+    GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = bindings;
+  if (url.protocol !== "https:" || url.origin !== origin || !gate || !secret || gate === secret ||
+      gate.length < 32 || secret.length < 32 || !clientId || !clientSecret) return null;
+  return { origin, gate, secret, clientId, clientSecret };
+}
+
+export async function panelSession(request: Request) {
+  const config = configuration(new URL(request.url), env);
+  if (!config || request.method !== "GET") return empty();
+  try {
+    const { origin, secret, clientId, clientSecret } = config;
+    const auth = createAuth(env.DB, origin, secret, { clientId, clientSecret });
+    const actor = await authorizedSession(auth, env.DB, request.headers);
+    if (!actor) return new Response(null, { status: 303, headers: { ...privateHeaders, Location: "/login" } });
+    return { userId: actor.userId, name: actor.name, role: actor.role, expiresAt: actor.expiresAt };
+  } catch { return empty(503); }
+}
 
 async function handle(request: Request, bindings: Bindings & { DB: D1Database }) {
-  const { DB, AUTH_ORIGIN: origin, AUTH_GATE: gate, BETTER_AUTH_SECRET: secret,
-    GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = bindings;
+  const { DB } = bindings;
   const url = new URL(request.url);
+  const config = configuration(url, bindings);
+  if (!config) return empty();
+  const { origin, gate, secret, clientId, clientSecret } = config;
   const path = url.pathname;
   const post = request.method === "POST";
-  if (url.protocol !== "https:" || url.origin !== origin || !gate || !secret || gate === secret ||
-      gate.length < 32 || secret.length < 32 || !clientId || !clientSecret ||
-      (url.search && path !== callback) || (path === "/login" ? !post && request.method !== "GET" :
+  if ((url.search && path !== callback) || (path === "/login" ? !post && request.method !== "GET" :
         routes.get(path) !== request.method)) return empty();
 
   const command = path === "/api/users" || path === "/api/editorial";
@@ -68,11 +95,9 @@ async function handle(request: Request, bindings: Bindings & { DB: D1Database })
   if (path === "/login" || path === start || path === callback) {
     const ticket = request.headers.get("cookie")?.match(/(?:^|;\s*)__Host-validation=(\d{10})\.([a-f0-9]{64})(?:;|$)/);
     if (!ticket || +ticket[1] <= now || +ticket[1] > now + 900 || !equal(sign(ticket[1]), ticket[2])) {
-      return path === "/login" ? page(`<form method="post"><label>Clave de validación
-        <input name="gate" type="password" required autocomplete="off"></label><button>Continuar</button></form>`) : empty();
+      return path === "/login" ? "gate" as const : empty();
     }
-    if (path === "/login") return page(`<form method="post" action="${start}"><button>Continuar con Google</button></form>
-      <form method="post" action="${logout}"><button>Cerrar sesión</button></form>`);
+    if (path === "/login") return "google" as const;
   }
   if (path === callback) {
     const q = url.searchParams;
@@ -95,6 +120,8 @@ async function handle(request: Request, bindings: Bindings & { DB: D1Database })
     }
     const parsed = editorialCommand.safeParse(body);
     if (!parsed.success) return empty(400);
+    if (["write", "publish"].includes(parsed.data.action) &&
+        request.headers.get("x-editor-user") !== actor.userId) return empty(403);
     return json(await editProject(DB, actor, parsed.data));
   }
 
@@ -103,7 +130,7 @@ async function handle(request: Request, bindings: Bindings & { DB: D1Database })
   const forwarded = new Headers(request.headers);
   forwarded.delete("content-length");
   forwarded.set("content-type", "application/json");
-  const destination = origin + session;
+  const destination = origin + "/admin/projects";
   const result = await auth.handler(post ? new Request(url, { method: "POST", headers: forwarded,
     body: JSON.stringify(path === start ? { provider: "google", callbackURL: destination } : {}) }) : request);
   if (result.status === 429) return empty(429);
@@ -126,7 +153,7 @@ async function handle(request: Request, bindings: Bindings & { DB: D1Database })
   return new Response(null, { status: 303, headers });
 }
 
-export const privateRoute: APIRoute = async ({ request }) => {
+export async function privateRequest(request: Request) {
   try {
     return await handle(request, env);
   } catch (error) {
@@ -137,7 +164,14 @@ export const privateRoute: APIRoute = async ({ request }) => {
     const detail = String(error);
     if (detail.includes("editorial:access")) return empty(403);
     if (detail.includes("identity:last_admin")) return json({ code: "last_admin" }, 409);
-    if (/editorial:conflict|UNIQUE constraint failed: user.email/.test(detail)) return empty(409);
+    if (detail.includes("identity:self")) return json({ code: "self" }, 409);
+    if (detail.includes("UNIQUE constraint failed: user.email")) return json({ code: "duplicate" }, 409);
+    if (detail.includes("editorial:conflict")) return empty(409);
     return empty(503);
   }
+}
+
+export const privateRoute: APIRoute = async ({ request }) => {
+  const result = await privateRequest(request);
+  return result instanceof Response ? result : empty();
 };

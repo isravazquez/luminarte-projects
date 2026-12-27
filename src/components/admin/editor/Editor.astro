@@ -1,0 +1,93 @@
+---
+import Page from "@components/admin/Page.astro";
+import Brand from "@components/admin/Brand.astro";
+import Icon from "@components/admin/Icon.astro";
+import Distribution from "../Distribution.astro";
+import "./editor.css";
+import type { EditorData } from "@lib/admin/editor";
+interface Props { nonce: string; data?: EditorData }
+const { data, nonce } = Astro.props;
+---
+<Page title={data ? "Editor de proyectos" : "Editor local"} {nonce}>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <path id="desktop" d="M3 4h18v13H3zM12 17v4M8 21h8"/>
+      <path id="phone" d="M6 2h12v20H6zM11 19h2"/>
+      <path id="expand" d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/>
+      <path id="upload" d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/>
+      <path id="share" d="M9 11l7-4M9 13l7 4M9 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0M22 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0M22 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/>
+      <path id="cube" d="M12 2 2 7v10l10 5 10-5V7zM2 7l10 5 10-5M12 12v10"/>
+    </defs>
+  </svg>
+  <header class="flex" data-editor={data && JSON.stringify(data).replaceAll("<", "\\u003c")}>
+    <Brand />
+    <button class="plain" id="projects" aria-label="Proyectos"><Icon name="folder" />Proyectos</button>
+    {!data && <span class="local">Demo local</span>}
+    <div class="flex commands">
+      <button id="theme" class="plain" title="Apariencia" aria-label="Apariencia"><Icon name="sun" /></button>
+      <button id="options" class="plain" aria-label="Más opciones" title="Más opciones"><Icon name="more" /></button>
+      <button id="shareBtn" disabled={!!data && !data.published} title="Compartir" aria-label="Compartir"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24"><use href="#share"/></svg></button>
+      <button id="save" disabled={!!data} aria-keyshortcuts="Control+s Meta+s">Guardar</button>
+      <button id="publish" class="primary" disabled={!!data}>{data?.published ? "Actualizar" : "Publicar"}</button>
+    </div>
+  </header>
+  <main>
+    <section class="fields" aria-label="Contenido">
+      <div class="flex heading-line">
+        <h1>Editar proyecto</h1><span id="state" class="status" role="status"></span>
+      </div>
+      <div id="recover" hidden><span>Hay texto sin guardar.</span> <button>Recuperar</button><button>Descartar</button></div>
+      <label for="name">Nombre del proyecto</label>
+      <input id="name" required maxlength="160" placeholder="Nombre del proyecto" autocomplete="off" />
+      <small class="flex address"><Icon name="link" /><span id="slug"></span></small>
+      <span id="description-label">Descripción</span>
+      <div class="writing">
+        <div class="flex" role="toolbar" aria-label="Formato">
+          <button class="plain" data-format="bold" title="Negrita" aria-label="Negrita"><b>B</b></button>
+          <button class="plain" data-format="italic" title="Cursiva" aria-label="Cursiva"><i>I</i></button>
+          <button class="plain" data-format="insertUnorderedList" title="Lista" aria-label="Lista"><Icon name="list" /></button>
+        </div>
+        <div id="description" contenteditable="true" role="textbox" aria-labelledby="description-label"
+          aria-multiline="true" aria-placeholder="Añade detalles de la propuesta"></div>
+      </div>
+      <h2>Multimedia</h2>
+      <input type="file" id="files" multiple hidden />
+      <button id="drop">
+        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><use href="#upload"/></svg>
+        <span><b>Arrastra o elige archivos</b><small>{data ? "Archivos nuevos solo para vista previa" : "GLB, JPG, PNG, WebP o MP4"}</small></span>
+      </button>
+      <div id="media"></div>
+      <template id="media-row">
+        <div class="file flex">
+          <button class="thumbnail plain"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24"><use href="#cube"/></svg></button>
+          <div class="info"><b></b><small></small></div>
+          <button class="plain select-cover">Portada</button>
+          <label class="bloom flex">Bloom<input type="checkbox" role="switch" /></label>
+          <button class="plain file-menu"><Icon name="more" /></button>
+        </div>
+      </template>
+    </section>
+    <section class="preview" aria-label="Vista previa privada">
+      <div class="flex tools">
+        <h2>Vista previa</h2>
+        <div class="flex toggle">
+          <button class="plain" data-device="desktop" aria-label="Escritorio" title="Escritorio" aria-pressed="true"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24"><use href="#desktop"/></svg></button>
+          <button class="plain" data-device="phone" aria-label="Celular" title="Celular" aria-pressed="false"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24"><use href="#phone"/></svg></button>
+        </div>
+        <button id="full" class="plain" title="Pantalla completa" aria-label="Pantalla completa"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24"><use href="#expand"/></svg></button>
+      </div>
+      <div class="stage">
+        <div class="screen">
+          <iframe title="Propuesta privada" src={data ? "/admin/preview" : "/vista/"} sandbox="allow-scripts allow-same-origin" referrerpolicy="no-referrer"></iframe>
+        </div>
+      </div>
+    </section>
+  </main>
+  <div class="switch-bar"><button id="switch" class="primary">Ver propuesta</button></div>
+  <dialog aria-labelledby="dialog-title">
+    <form method="dialog" class="flex"><b id="dialog-title"></b><button class="plain" aria-label="Cerrar"><Icon name="close"/></button></form>
+    <div id="content"></div>
+  </dialog>
+  {data && <Distribution />}
+  <div id="feedback" role="status"></div>
+</Page>
