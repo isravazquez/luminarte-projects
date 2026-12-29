@@ -150,7 +150,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [[ "$BASE" =~ ^0+$ ]]; then BASE=$(git hash-object -t tree /dev/null); fi
-          changes=$(git diff --name-only "$BASE" HEAD -- src/lib/db/ src/lib/content/ src/lib/admin/ src/lib/storage/ migrations/ drizzle.config.ts tests/scale/ .github/workflows/cloudflare-ci.yml)
+          changes=$(git diff --name-only "$BASE" HEAD -- src/lib/db/ src/lib/content/ src/lib/admin/ src/lib/storage/ src/components/admin/editor/transfers.ts migrations/ drizzle.config.ts tests/scale/ tests/transfers.mjs .github/workflows/cloudflare-ci.yml)
           if [[ -n "$changes" ]]; then
             echo 'scale=true' >> "$GITHUB_OUTPUT"
           fi

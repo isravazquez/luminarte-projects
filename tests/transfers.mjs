@@ -68,13 +68,22 @@ function valid(request, url) {
 }
 
 let origin, interrupt = false, attempts = 0, inFlight = 0, peak = 0, offline = false, rejected = 0;
+// Correlación solo en memoria. Nunca imprimir rutas, firmas, cabeceras ni IDs de reserva.
+const filesByPath = new Map();
+function label(url) {
+  const file = filesByPath.get(url.pathname);
+  return file && { ...file, part: Number(url.searchParams.get("partNumber") ?? 1) };
+}
 const transport = createServer(async (req, res) => {
+  const url = new URL(req.url, signing.endpoint);
+  const target = label(url);
+  if (target) res.on("close", () => console.log("loopback", { ...target, method: req.method,
+    complete: req.complete, status: res.writableFinished ? res.statusCode : 0 }));
   res.setHeader("Access-Control-Allow-Origin", origin ?? "null");
   res.setHeader("Access-Control-Allow-Methods", "PUT");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type,If-None-Match");
   res.setHeader("Access-Control-Expose-Headers", "ETag");
   if (req.method === "OPTIONS") return res.writeHead(204).end();
-  const url = new URL(req.url, signing.endpoint);
   if (!valid(req, url)) return res.writeHead(403).end();
   if (offline) { rejected++; return res.writeHead(503).end(); }
   const key = url.pathname.slice("/synthetic/".length);
@@ -83,12 +92,15 @@ const transport = createServer(async (req, res) => {
   peak = Math.max(peak, ++inFlight);
   try {
     const data = await bytes(req);
-    if (interrupt && part === 2 && ++attempts === 1) return req.socket.destroy();
+    if (interrupt && part === 2 && ++attempts === 1) {
+      console.log("Corte intencional", target);
+      return req.socket.destroy();
+    }
     if (!upload && await bucket.head(key)) return res.writeHead(412).end();
     const result = upload ? await bucket.resumeMultipartUpload(key, upload).uploadPart(part, data)
       : await bucket.put(key, data, { httpMetadata: { contentType: req.headers["content-type"] } });
     res.writeHead(200, { ETag: `"${result.etag}"` }).end();
-  } catch { res.writeHead(500).end(); }
+  } catch { console.log("Error del simulador", target); res.writeHead(500).end(); }
   finally { inFlight--; }
 });
 let app;
@@ -186,6 +198,7 @@ try {
     try {
       const body = input([32 * MiB - 1, 32 * MiB, 220 * MiB]);
       let count = 0, pause = false;
+      const slots = new Map();
       const requested = [];
       app = createServer(async (req, res) => {
         try {
@@ -201,6 +214,12 @@ try {
               cmd.action === "sign" ? await sign(cmd.id, cmd.numbers) :
               cmd.action === "cancel" ? await cancelTransfers(db, actor, bucket, cmd.operation) :
               await finish(cmd.id, cmd.parts);
+            if (cmd.action === "reserve") value.forEach((row, i) => {
+              slots.set(row.id, { index: i, size: cmd.input.files[i].sizeBytes, operation: row.method });
+            });
+            if (cmd.action === "sign") for (const ticket of value.parts) {
+              filesByPath.set(new URL(ticket.url).pathname, slots.get(cmd.id));
+            }
             return res.end(JSON.stringify(value));
           }
           if (!["/src/components/admin/editor/transfers.ts", "/src/lib/storage/contracts.ts"].includes(req.url)) {
@@ -212,6 +231,36 @@ try {
       });
       origin = await listen(app);
       const page = await browser.newPage();
+      console.log("Entorno", process.platform, process.arch, process.version, browser.version());
+      page.on("crash", () => console.log("Chrome: renderer detenido"));
+      const cdp = await page.context().newCDPSession(page);
+      const pending = new Map();
+      cdp.on("Network.requestWillBeSent", ({ requestId, request }) => {
+        const target = label(new URL(request.url));
+        if (target) pending.set(requestId, { ...target, method: request.method });
+      });
+      cdp.on("Network.loadingFinished", ({ requestId }) => pending.delete(requestId));
+      cdp.on("Network.loadingFailed", ({ requestId, errorText, corsErrorStatus, canceled }) => {
+        if (pending.has(requestId)) console.log("Chrome", { ...pending.get(requestId),
+          network: errorText.match(/^net::ERR_[A-Z_]+/)?.[0] ?? "other",
+          cors: corsErrorStatus?.corsError ?? false, canceled: !!canceled });
+        pending.delete(requestId);
+      });
+      await cdp.send("Network.enable", { maxPostDataSize: 0 });
+      await page.exposeFunction("reportXHR", (event, size, loaded, status) =>
+        console.log("XHR", { event, size, loaded, status, rssMiB: Math.round(process.memoryUsage().rss / MiB) }));
+      await page.addInitScript(() => {
+        const send = XMLHttpRequest.prototype.send;
+        XMLHttpRequest.prototype.send = function (body) {
+          if (body instanceof Blob) {
+            let loaded = 0;
+            this.upload.addEventListener("progress", e => { loaded = e.loaded; });
+            for (const event of ["error", "timeout", "abort"]) this.addEventListener(event, () =>
+              window.reportXHR(event, body.size, loaded, this.status));
+          }
+          return send.call(this, body);
+        };
+      });
       await page.goto(origin);
       interrupt = true;
       totals.reads = totals.writes = 0;
