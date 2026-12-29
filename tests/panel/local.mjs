@@ -7,6 +7,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { projects } from "./src/projects.ts";
+import { partBytes } from "../../src/lib/storage/contracts.ts";
+import { Readable } from "node:stream";
+import { maintenanceTimer } from "../../src/lib/storage/maintenance.ts";
 
 async function seed(db) {
   if (await db.prepare("SELECT EXISTS(SELECT 1 FROM user) AS used").first("used")) return;
@@ -96,6 +99,13 @@ const types = { ".js": "text/javascript", ".css": "text/css", ".woff2": "font/wo
 
 export async function serve({ mf, db, google, origin, gate, claims, staff }) {
   await seed(db);
+  const bucket = await mf.getR2Bucket("MEDIA_BUCKET");
+  const tickets = new Map();
+  for (const row of (await db.prepare("SELECT storage_key,public_key,mime_type FROM assets WHERE storage_key LIKE 'fixtures/%'").all()).results) {
+    const bytes = readFileSync(fixture(row.public_key));
+    await bucket.put(row.storage_key, bytes, { httpMetadata: { contentType: row.mime_type },
+      sha256: createHash("sha256").update(bytes).digest("hex") });
+  }
   const redirect = http((req, res) => {
     if (req.headers.host !== "127.0.0.1:4327" || req.method !== "GET") return failure(res, 403);
     res.writeHead(303, { Location: `${local}/login`, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" }).end();
@@ -106,17 +116,48 @@ export async function serve({ mf, db, google, origin, gate, claims, staff }) {
       const url = new URL(req.url, local);
       const path = url.pathname;
       const editorial = post && path === "/api/editorial";
+      const media = post && path === "/api/media/uploads";
       const users = post && path === "/api/users";
-      const command = editorial || users;
+      const command = editorial || users || media;
+      // Transporte de pruebas: cada permiso emitido por el Worker se canjea una vez en loopback.
+      if (req.method === "PUT") {
+        const ticket = tickets.get(path);
+        if (`https://${req.headers.host}` !== local || req.headers.origin !== local || !ticket ||
+            ticket.until <= Date.now() || req.headers["content-type"] !== ticket.mime ||
+            Number(req.headers["content-length"]) !== ticket.size) return failure(res, 403);
+        tickets.delete(path);
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const bytes = Buffer.concat(chunks);
+        const object = ticket.upload
+          ? await bucket.resumeMultipartUpload(ticket.key, ticket.upload).uploadPart(ticket.number, bytes)
+          : await bucket.put(ticket.key, bytes, { onlyIf: { etagDoesNotMatch: "*" },
+            httpMetadata: { contentType: ticket.mime } });
+        return res.writeHead(object ? 200 : 412, object ? { ETag: `"${object.etag}"` } : {}).end();
+      }
       const type = command ? "application/json" : "application/x-www-form-urlencoded";
       if (`https://${req.headers.host}` !== local || (post && (req.headers.origin !== local ||
           req.headers["sec-fetch-site"] === "cross-site" ||
           req.headers["content-type"]?.split(";")[0] !== type ||
           req.headers["transfer-encoding"] || Number(req.headers["content-length"] ?? 0) > (command ? 131072 : 0))) ||
-          !["POST", "GET"].includes(req.method)) return failure(res, 403);
-      const example = /^\/(?:copies\/[0-9a-f-]{36}\/)?examples\/(?:\d+\.webp|lit\.glb|test\.mp4)$/.test(path);
-      if (example || /^\/(?:_astro\/[\w.-]+|vendor\/[\w.-]+\.js|logo\.avif|logo\.png|favicon\.png)$/.test(path)) {
-        const file = example ? fixture(path) : `dist/client${path}`;
+          !["POST", "GET", "HEAD"].includes(req.method)) return failure(res, 403);
+      if (!post && path.startsWith("/media/")) {
+        const headers = new Headers();
+        for (const name of ["cookie", "range", "if-range", "sec-fetch-site"]) {
+          if (req.headers[name]) headers.set(name, req.headers[name]);
+        }
+        const response = await mf.dispatchFetch(origin + path + url.search, {
+          method: req.method, headers, redirect: "manual",
+        });
+        res.writeHead(response.status, Object.fromEntries(response.headers));
+        if (!response.body) return res.end();
+        const stream = Readable.fromWeb(response.body);
+        res.on("close", () => stream.destroy());
+        return stream.on("error", () => res.destroy()).pipe(res);
+      }
+      if (req.method === "HEAD") return failure(res, 405);
+      if (/^\/(?:_astro\/[\w.-]+|vendor\/[\w.-]+\.js|logo\.avif|logo\.png|favicon\.png)$/.test(path)) {
+        const file = `dist/client${path}`;
         const bytes = readFileSync(file);
         return res.writeHead(200, { "Content-Type": types[extname(file)] }).end(bytes);
       }
@@ -128,7 +169,7 @@ export async function serve({ mf, db, google, origin, gate, claims, staff }) {
         method: body === undefined ? "GET" : "POST", redirect: "manual", body,
         headers: { cookie, "cf-connecting-ip": "192.0.2.1", "sec-fetch-site": "same-origin",
           ...(body === undefined ? {} : { origin, "content-type": type }),
-          ...(editorial ? { "x-editor-user": req.headers["x-editor-user"] ?? "" } : {}) },
+          ...(editorial || media ? { "x-editor-user": req.headers["x-editor-user"] ?? "" } : {}) },
       });
       const cookies = response => response.headers.getSetCookie().map(c => c.split(";")[0]).join("; ");
       let cookie = req.headers.cookie || "";
@@ -142,12 +183,29 @@ export async function serve({ mf, db, google, origin, gate, claims, staff }) {
       if (command) {
         req.setEncoding("utf8");
         for await (const part of req) payload += part;
-        const allowed = users ? ["invite", "role", "rename", "disable", "activate", "revoke"]
+        const allowed = media ? ["reserve", "sign", "receive", "verify", "cancel", "commit"]
+          : users ? ["invite", "role", "rename", "disable", "activate", "revoke"]
           : ["write", "publish", "archive", "unarchive", "unpublish"];
         if (!allowed.includes(JSON.parse(payload)?.action)) return failure(res, 403);
       }
       const employee = url.search === "?employee=1";
       let response = await send(path + (employee ? "" : url.search), cookie, post ? payload : undefined);
+      if (media && response.ok && JSON.parse(payload).action === "sign") {
+        const batch = await response.json();
+        for (const [key, item] of tickets) if (item.until <= Date.now()) tickets.delete(key);
+        for (const part of batch.parts) {
+          const signed = new URL(part.url);
+          const key = signed.pathname.slice("/synthetic/".length);
+          const total = await db.prepare("SELECT size_bytes FROM media_uploads WHERE pending_key=?").bind(key).first("size_bytes");
+          const upload = signed.searchParams.get("uploadId");
+          const size = upload ? Math.min(partBytes, total - (part.number - 1) * partBytes) : total;
+          const route = `/local-put/${randomUUID()}`;
+          tickets.set(route, { key, upload, size, number: part.number, mime: part.headers["content-type"],
+            until: Date.now() + 1000 * Number(signed.searchParams.get("X-Amz-Expires")) });
+          part.url = route;
+        }
+        return res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(batch));
+      }
       if (post && path.endsWith("/social") && response.status === 303) {
         const params = new URL(response.headers.get("location")).searchParams;
         const query = new URLSearchParams({ code: google.issue(params, employee ? staff : claims), state: params.get("state") });
@@ -177,14 +235,22 @@ export async function serve({ mf, db, google, origin, gate, claims, staff }) {
     listener.once("error", reject);
     listener.listen(port, "127.0.0.1", resolve);
   });
+  let maintenance;
   try {
     await listen(server, 4328);
     await listen(redirect, 4327);
+    if (process.argv.includes("--maintenance")) {
+      const execute = maintenanceTimer(db, bucket, process.argv.includes("--apply"));
+      const tick = () => execute(Date.now());
+      await tick();
+      maintenance = setInterval(tick, 15 * 60000);
+    }
     console.log(`Panel local · ${local}/login · ${claims.sub ? "Empleado" : "Administrador"}`);
     await new Promise(resolve => {
       for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, resolve);
     });
   } finally {
+    clearInterval(maintenance);
     redirect.close();
     server.close();
   }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { editProject } from "../../src/lib/db/editorial.ts";
-import { slug } from "./seed.mjs";
+import { slug, usdz } from "./seed.mjs";
 import { fixtures } from "./proposals.mjs";
 import { publishedQuery, readPublishedProposal } from "../../src/lib/content/d1.ts";
 import { operators } from "./operators.mjs";
@@ -62,7 +62,8 @@ export async function probes(db, n, rich = false) {
     assert.ok(plans[label].every(step => !step.startsWith("SCAN ")), plans[label].join("\n"));
     return readPublishedProposal(db, slug, "https://media.example.invalid");
   }
-  const live = await measurePublic("public", 8, target);
+  const live = await measurePublic("public", usdz ? 9 : 8, target);
+  assert.equal(Boolean(live.usdz?.endsWith(".usdz")), usdz);
   assert.equal(live.images.length, 6);
   assert.equal(live.videos.length, 1);
   assert.ok(live.model && live.name.endsWith("· 4"));
@@ -72,7 +73,7 @@ export async function probes(db, n, rich = false) {
     assert.equal(live.lines[0].runs.length, 3);
   }
   assert.equal(await measurePublic("missing", 0, "no-existe"), null);
-  assert.ok(await measurePublic("archivedPublic", 8, slug(n)));
+  assert.ok(await measurePublic("archivedPublic", usdz ? 9 : 8, slug(n)));
 
   const dialect = new SQLiteSyncDialect();
   for (const [label, params, expected] of [
@@ -87,7 +88,8 @@ export async function probes(db, n, rich = false) {
   ]) {
     const { sql, params: args } = dialect.sqlToQuery(listQuery(parseFilters(new URLSearchParams(params))));
     const rows = await query(label, expected, sql, ...args);
-    if (label === "panelLink") assert.equal(`https://media.example.invalid/${rows[0].image}`, live.cover ?? live.images[0]);
+    if (label === "panelLink") assert.equal(`https://media.example.invalid/media/live/${target}/${rows[0].image.split(":")[0]}.webp`,
+      live.cover ?? live.images[0]);
   }
 
   const users = (await db.prepare("SELECT id FROM user ORDER BY name").all()).results;
@@ -127,9 +129,9 @@ export async function probes(db, n, rich = false) {
     const { id, lock_version: lockVersion } = await db.prepare("SELECT id,lock_version FROM projects WHERE slug=?")
       .bind(slug(1 + i * 10)).first();
     const draft = await run("draft", id, { action: "draft", lockVersion });
-    const media = (await db.prepare(`SELECT asset_id AS assetId,kind,position,alt_text AS altText
+    const media = (await db.prepare(`SELECT asset_id AS assetId,kind,position,alt_text AS altText,model_asset_id AS modelAssetId
       FROM revision_assets WHERE revision_id=?`).bind(draft.revisionId).all()).results;
-    assert.equal(media.length, 8);
+    assert.equal(media.length, usdz ? 9 : 8);
     const saved = await run("save", id, { ...draft, action: "save", media, name: "Actualizado", description: "Local" });
     const published = await run("republish", id, { ...saved, action: "publish" });
     const source = await db.prepare("SELECT id,name FROM project_revisions WHERE project_id=? AND revision_number=1")

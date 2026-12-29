@@ -92,6 +92,7 @@ const shareUrl = Astro.url.origin + Astro.url.pathname;
           {
             glbUrl || editorTemplate ? (
               <ModelViewer
+                iosSrc={project.usdz}
                 url={glbUrl ?? undefined}
                 initialBloom={project.bloom}
                 name={title}

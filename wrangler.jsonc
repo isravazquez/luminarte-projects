@@ -17,6 +17,11 @@
     "remote": false,
     "migrations_dir": "migrations"
   }],
+  "r2_buckets": [{
+    "binding": "MEDIA_BUCKET",
+    "bucket_name": "luminarte-projects-local",
+    "remote": false
+  }],
   "vars": {
     "MEDIA_ORIGIN": "http://127.0.0.1:4319"
   }

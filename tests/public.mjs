@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
+import { fixtureId } from "./scale/proposals.mjs";
 
 // npm run fixtures + npm run dev / npm run preview, en terminales separadas.
 const mode = process.argv[2] ?? "preview";
 assert.ok(["dev", "preview"].includes(mode));
 const origin = `http://127.0.0.1:${mode === "dev" ? 4321 : 8787}`;
-const media = "http://127.0.0.1:4319";
 const robots = "noindex, nofollow, noarchive";
 async function get(path, status = 200) {
   const response = await fetch(origin + path, { redirect: "manual" });
@@ -36,7 +36,8 @@ for (const [slug, model, photos, videos] of [
   assert.ok(!response.headers.has("set-cookie"));
   const html = await response.text();
   assert.doesNotMatch(html, /Privado|fixtures@example\.invalid|\/fixtures\//);
-  const cover = photos ? `${media}/image-1.svg` : `${origin}/favicon.png`;
+  const asset = file => `${origin}/media/live/${slug}/${fixtureId(slug, file)}.${file.split(".").pop().replace("svg", "png")}`;
+  const cover = photos ? asset("image-1.svg") : `${origin}/favicon.png`;
   for (const expected of [
     `Propuesta LU · ${slug}</h1>`, `name="robots" content="${robots}"`,
     `rel="canonical" href="${origin}${path}"`, `property="og:url" content="${origin}${path}"`,
@@ -55,14 +56,23 @@ for (const [slug, model, photos, videos] of [
   assert.ok(!html.includes(`local-${slug}`), "Identificador de la fuente en el HTML");
   if (videos) assert.ok(html.includes(`data-gallery-poster="${photos ? cover : "/favicon.png"}"`));
 
-  const items = Array.from({ length: photos }, (_, i) => `${media}/image-${i + 1}.svg`);
-  if (videos) items.push(`${media}/test.mp4`);
+  const items = Array.from({ length: photos }, (_, i) => asset(`image-${i + 1}.svg`));
+  if (videos) items.push(asset("test.mp4"));
   assert.deepEqual(Array.from(html.matchAll(/data-gallery-src="([^"]+)"/g), m => m[1]), items);
+  for (const url of items) {
+    const response = await fetch(url, { redirect: "error" });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(response.headers.get("content-type"), url.endsWith(".png") ? "image/png" : "video/mp4");
+    const bytes = Buffer.from(await response.arrayBuffer());
+    assert.equal(bytes.length, Number(response.headers.get("content-length")));
+    if (url.endsWith(".png")) assert.equal(bytes.subarray(1, 4).toString(), "PNG");
+  }
   for (const file of ["model-viewer-module.min.js", "model-viewer-effects.min.js", "three.module.min.js"]) {
     assert.equal(html.includes(`/vendor/${file}`), Boolean(model), `${slug}: ${file}`);
   }
   if (model) {
-    assert.ok(html.includes(`src="${media}/${model}.glb"`));
+    assert.ok(html.includes(`src="${asset(`${model}.glb`)}"`));
     assert.match(html, /<model-viewer\b[^>]*\bar\b[^>]*ar-modes="scene-viewer quick-look"[^>]*ar-placement="wall"/);
     assert.match(html, /<selective-bloom-effect\b[^>]*strength="0.9"[^>]*radius="0.35"[^>]*threshold="0.16"/);
   } else {
@@ -73,11 +83,13 @@ for (const [slug, model, photos, videos] of [
 
 for (const file of ["lit.glb", "plain.glb", "test.mp4"]) {
   const bytes = readFileSync(`tests/fixtures/baseline/${file}`);
-  const res = await fetch(`${media}/${file}`);
+  const slug = file === "plain.glb" ? "sin-emision" : "completo";
+  const url = `${origin}/media/live/${slug}/${fixtureId(slug, file)}.${file.split(".").pop()}`;
+  const res = await fetch(url);
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("content-type"), file.endsWith(".glb") ? "model/gltf-binary" : "video/mp4");
   assert.ok(Buffer.from(await res.arrayBuffer()).equals(bytes));
-  const range = await fetch(`${media}/${file}`, { headers: { Range: "bytes=0-15" } });
+  const range = await fetch(url, { headers: { Range: "bytes=0-15" } });
   assert.equal(range.status, 206);
   assert.ok(Buffer.from(await range.arrayBuffer()).equals(bytes.subarray(0, 16)));
 }

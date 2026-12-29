@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { editProject, EditorialError } from "../../src/lib/db/editorial.ts";
-import { slug } from "./seed.mjs";
+import { slug, usdz } from "./seed.mjs";
 
 // Dos paneles editando en paralelo; las tres revisiones de origen ya están publicadas.
 export async function operators(db, users) {
@@ -9,9 +9,9 @@ export async function operators(db, users) {
     const { id, lock_version } = await db.prepare("SELECT id,lock_version FROM projects WHERE slug=?")
       .bind(slug(i)).first();
     const version = await editProject(db, users[0], { action: "draft", projectId: id, lockVersion: lock_version });
-    const media = (await db.prepare(`SELECT asset_id AS assetId,kind,position,alt_text AS altText
+    const media = (await db.prepare(`SELECT asset_id AS assetId,kind,position,alt_text AS altText,model_asset_id AS modelAssetId
       FROM revision_assets WHERE revision_id=?`).bind(version.revisionId).all()).results;
-    assert.equal(media.length, 8);
+    assert.equal(media.length, usdz ? 9 : 8);
     drafts.push({ projectId: id, ...version, media });
   }
   const save = (draft, index) => editProject(db, users[index], {

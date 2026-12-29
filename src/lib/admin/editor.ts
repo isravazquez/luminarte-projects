@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { richText } from "./format";
-import { publicMediaUrl } from "../content/d1";
+import { mediaPath } from "../storage/delivery";
 import type { Draft, Kind } from "../../components/admin/editor/preview";
 import type { Version } from "./document";
 
@@ -15,10 +15,11 @@ type Row = {
   slug: string; lockVersion: number; liveId: string | null; permanent: number;
   revisionId: string | null; editVersion: number; name: string | null; description: string | null;
   rich: string | null; cover: string | null; bloom: "auto" | "on" | "off" | null;
-  assetId: string | null; kind: Kind; filename: string; key: string | null; altText: string | null;
+  assetId: string | null; kind: Kind | "usdz"; filename: string; altText: string | null;
+  mimeType: string; sizeBytes: number; sha256: string;
 };
 
-export async function readEditor(db: D1Database, id: string, origin: string,
+export async function readEditor(db: D1Database, id: string,
   { userId, expiresAt, role }: Pick<EditorData, "userId" | "expiresAt"> & { role: string }): Promise<EditorData | null> {
   const admin = role === "admin";
   if (id === "new") return {
@@ -32,7 +33,8 @@ export async function readEditor(db: D1Database, id: string, origin: string,
       d.id AS revisionId,d.edit_version AS editVersion,coalesce(d.name,live.name) AS name,
       coalesce(d.description,live.description) AS description,
       o.rich_text AS rich,o.cover_id AS cover,o.bloom,m.asset_id AS assetId,m.kind,
-      a.original_name AS filename,a.public_key AS key,m.alt_text AS altText
+      a.original_name AS filename,m.alt_text AS altText,
+      a.mime_type AS mimeType,a.size_bytes AS sizeBytes,a.sha256
     FROM projects p
     LEFT JOIN project_revisions d ON d.project_id=p.id AND d.state='draft'
     LEFT JOIN project_revisions live ON live.project_id=p.id AND live.state='published'
@@ -43,6 +45,7 @@ export async function readEditor(db: D1Database, id: string, origin: string,
     ORDER BY CASE m.kind WHEN 'model' THEN 0 WHEN 'image' THEN 1 ELSE 2 END,m.position`);
   const row = rows[0];
   if (!row) return null;
+  const apple = rows.find(item => item.kind === "usdz");
   const description = row.rich ? richText.parse(JSON.parse(row.rich)).lines :
     row.description?.split("\n").map(text => ({ bullet: false, runs: [{ text, bold: false, italic: false }] })) ?? [];
   return {
@@ -53,9 +56,13 @@ export async function readEditor(db: D1Database, id: string, origin: string,
     work: {
       name: row.name ?? "", description, bloom: row.bloom !== "off", cover: row.cover ?? undefined,
       automaticBloom: !row.bloom || row.bloom === "auto",
-      media: rows.flatMap(item => item.assetId ? [{
+      media: rows.flatMap(item => item.assetId && item.kind !== "usdz" ? [{
         id: item.assetId, name: item.filename, kind: item.kind, altText: item.altText,
-        url: (item.key && publicMediaUrl(origin, item.key)) || "",
+        mimeType: item.mimeType, sizeBytes: item.sizeBytes, sha256: item.sha256,
+        usdz: item.kind === "model" && apple?.assetId ? { id: apple.assetId, name: apple.filename,
+          mimeType: apple.mimeType, sizeBytes: apple.sizeBytes, sha256: apple.sha256,
+          url: mediaPath("private", id, apple.assetId, apple.mimeType) ?? "" } : undefined,
+        url: mediaPath("private", id, item.assetId, item.mimeType) ?? "",
       }] : []),
     },
   };

@@ -7,7 +7,7 @@ mkdirSync(".wrangler", { recursive: true });
 const root = mkdtempSync(resolve(".wrangler/scale-"));
 const report = [];
 const rich = process.argv.includes("--rich");
-const destination = rich ? ".wrangler/scale-rich.json" : ".wrangler/scale.json";
+const destination = `.wrangler/scale${rich ? "-rich" : ""}${process.argv.includes("--usdz") ? "-usdz" : ""}.json`;
 try {
   for await (const { copy, ...size } of databases(root, rich)) {
     const results = await local(copy, db => probes(db, size.count, rich));

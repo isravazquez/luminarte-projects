@@ -1,5 +1,4 @@
 ---
-import { env } from "cloudflare:workers";
 import { panelHeaders, panelSession } from "@lib/auth/http";
 import Proposal from "@components/Proposal.astro";
 
@@ -7,11 +6,10 @@ const viewer = await panelSession(Astro.request);
 if (viewer instanceof Response) return viewer;
 const headers = Astro.response.headers;
 panelHeaders(headers);
-const media = new URL(env.MEDIA_ORIGIN).origin;
 // Plantilla fija, sin texto del usuario, navegación externa ni analítica.
 headers.set("Content-Security-Policy", `default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; ` +
   `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; ` +
-  `img-src 'self' blob: data: ${media}; media-src 'self' blob: ${media}; connect-src 'self' blob: ${media}`);
+  `img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' blob:`);
 ---
 <Proposal editorTemplate project={{
   slug: "preview", name: "Sin nombre", description: "Vista previa", model: null,

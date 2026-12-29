@@ -7,7 +7,7 @@ if (!slug) return new Response("Not found", { status: 404 });
 
 let project;
 try {
-  project = await getPublishedProposal(slug);
+  project = await getPublishedProposal(slug, Astro.url.origin);
 } catch {
   console.error("[preview] Error al consultar la propuesta publicada");
   return new Response("Error al cargar la propuesta. Intenta de nuevo en unos minutos.", {

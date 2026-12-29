@@ -8,15 +8,14 @@ import { panelHeaders, panelSession } from "@lib/auth/http";
 const viewer = await panelSession(Astro.request);
 if (viewer instanceof Response) return viewer;
 const headers = Astro.response.headers;
-const nonce = panelHeaders(headers, env.MEDIA_ORIGIN);
-const media = new URL(env.MEDIA_ORIGIN).origin;
+const nonce = panelHeaders(headers);
 headers.set("Content-Security-Policy", headers.get("Content-Security-Policy") +
-  ` blob:; frame-src 'self'; connect-src 'self'; media-src 'self' blob: ${media}`);
+  ` blob:; frame-src 'self'; connect-src 'self'; media-src 'self' blob:`);
 const { id } = Astro.params;
 if (!id || (id !== "new" && !z.uuid().safeParse(id).success)) return new Response(null, { status: 404, headers });
 let data: EditorData | null;
 try {
-  data = await readEditor(env.DB, id, env.MEDIA_ORIGIN, viewer);
+  data = await readEditor(env.DB, id, viewer);
 } catch {
   return new Response("No se pudo abrir el proyecto.", { status: 503, headers });
 }

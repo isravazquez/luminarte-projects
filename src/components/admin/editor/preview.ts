@@ -1,7 +1,9 @@
 import { draw, plainText, type Description } from "./description";
 
 export type Kind = "model" | "image" | "video";
-export type Media = { id: string; name: string; kind: Kind; url: string; emissive?: boolean; altText?: string | null };
+export type Original = { id: string; name: string; url: string; sizeBytes?: number; mimeType?: string;
+  sha256?: string; file?: File; keepWithNewModel?: boolean };
+export type Media = Original & { kind: Kind; emissive?: boolean; altText?: string | null; usdz?: Original };
 export type Draft = { name: string; description: Description; media: Media[]; cover?: string; bloom: boolean; automaticBloom?: boolean };
 
 export function cover(draft: Draft) {
@@ -105,6 +107,8 @@ export function preview(get: () => Draft, inspect: (media: Media) => void, notif
         fallback.appendChild(img);
       } else if (!model) fallback.textContent = "Modelo 3D no disponible por ahora";
       if (!model) viewer.removeAttribute("src");
+      if (model?.usdz?.url) viewer.setAttribute("ios-src", model.usdz.url);
+      else viewer.removeAttribute("ios-src");
       if (model && viewer.getAttribute("src") !== model.url) {
         shell.classList.remove("is-loaded");
         viewer.setAttribute("src", model.url);

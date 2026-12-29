@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
@@ -115,6 +115,49 @@ async function exercise(mf, db) {
   await check(403, ...await begin({ sub: "99999" }));
   console.log("OK · OAuth offline: registro cerrado, origen, PKCE, estado, firma, audiencia y primer vínculo");
 
+  const upload = (status, body, headers = {}, who = admin) =>
+    command("/api/media/uploads", status, who, body, { "x-editor-user": id, ...headers });
+  const operation = randomUUID();
+  const manifest = { action: "reserve", operation, input: {
+    action: "write", projectId: randomUUID(), base: null, name: "Sintético", coverSlot: null,
+    richText: { version: 1, lines: [] }, bloom: "auto", files: [{
+      kind: "video", mimeType: "video/mp4", originalName: "test.mp4", sizeBytes: 33554432, sha256: "a".repeat(64),
+    }],
+  } };
+  await upload(401, manifest, {}, "");
+  await upload(403, manifest, { origin: "https://other.invalid" });
+  await upload(403, manifest, { "x-editor-user": randomUUID() });
+  await upload(400, { ...manifest, userId: id });
+  const [reservation] = await (await upload(200, manifest)).json();
+  assert.deepEqual(Object.keys(reservation).sort(), ["assetId", "id", "method", "status"]);
+  await upload(409, { ...manifest, action: "commit" });
+  const sign = { action: "sign", id: reservation.id, numbers: [1, 2, 3, 4] };
+  await upload(400, { ...sign, key: "other" });
+  await upload(400, { ...sign, numbers: [5] });
+  await upload(409, { ...sign, id: randomUUID() });
+  const signedParts = await (await upload(200, sign)).json();
+  assert.equal(signedParts.parts.length, 4);
+  assert.ok(signedParts.parts.every(part => new URL(part.url).pathname.startsWith("/synthetic/pending/")));
+  await upload(400, { action: "prepared", id: reservation.id });
+  await upload(200, { action: "cancel", operation });
+  await upload(409, sign);
+  const photoBytes = readFileSync("tests/fixtures/media-7d/red.png");
+  const file = { kind: "image", originalName: "red.png", mimeType: "image/png", sizeBytes: photoBytes.length,
+    sha256: createHash("sha256").update(photoBytes).digest("hex") };
+  const photoJob = { ...manifest, operation: randomUUID(), input: { ...manifest.input, files: [file] } };
+  const [photo] = await (await upload(200, photoJob)).json();
+  const verify = { action: "verify", id: photo.id };
+  await upload(409, verify);
+  await upload(400, { ...verify, sha256: file.sha256 });
+  await upload(200, { action: "sign", id: photo.id, numbers: [1] });
+  await (await mf.getR2Bucket("MEDIA_BUCKET")).put(`pending/${photo.id}`, photoBytes,
+    { httpMetadata: { contentType: file.mimeType } });
+  await upload(200, { action: "receive", id: photo.id, parts: [] });
+  await upload(403, verify, { "x-editor-user": randomUUID() });
+  assert.deepEqual(await (await upload(200, verify)).json(), { prepared: true });
+  await upload(200, verify);
+  console.log("OK · autorización, origen, usuario, lote firmado y cancelación multimedia");
+
   const invite = { action: "invite", name: "Staff", email: staff.email.toUpperCase() };
   await users(401, "", invite);
   await users(403, admin, invite, { origin: "https://other.invalid" });
@@ -192,9 +235,34 @@ async function exercise(mf, db) {
   const save = { ...first, projectId, action: "save", name: "Primera", description: "", media: [] };
   await edit(403, employeeSession, save, { "sec-fetch-site": "cross-site" });
   const image = randomUUID();
+  const sample = readFileSync("tests/fixtures/media-7d/red.webp");
+  const bucket = await mf.getR2Bucket("MEDIA_BUCKET");
+  const internal = `projects/${projectId}/${image}.webp`;
+  const hash = createHash("sha256").update(sample).digest("hex");
+  const put = bytes => bucket.put(internal, bytes, { httpMetadata: { contentType: "image/webp" },
+    sha256: createHash("sha256").update(bytes).digest("hex") });
+  await put(sample);
   await run(`INSERT INTO assets(id,project_id,kind,storage_key,public_key,original_name,
     mime_type,size_bytes,sha256,status,uploaded_by) VALUES (?,?,'image',?,'cover.webp','cover.webp',
-    'image/webp',100,?,'ready',?)`, image, projectId, image, "a".repeat(64), id);
+    'image/webp',?,?,'ready',?)`, image, projectId, internal, sample.length, hash, id);
+  const visible = `/media/live/identity-test/${image}.webp`;
+  const privateFile = `/media/private/${projectId}/${image}.webp`;
+  async function media(status, path = visible, { who = "", method = "GET", range, extra } = {}) {
+    const response = await mf.dispatchFetch(origin + path, { method, redirect: "manual",
+      headers: { cookie: who, ...(range ? { range } : {}), ...extra } });
+    assert.equal(response.status, status, `${method} ${path.split("/")[2]} ${range ?? ""}: ${response.status} != ${status}`);
+    assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+    assert.ok(!response.headers.has("location") && !response.headers.has("set-cookie"));
+    assert.ok(!JSON.stringify([...response.headers]).includes(internal));
+    const body = Buffer.from(await response.arrayBuffer());
+    if (method === "HEAD" || status >= 400) assert.equal(body.length, 0);
+    else {
+      assert.equal(response.headers.get("content-type"), "image/webp");
+      assert.equal(response.headers.get("content-length"), String(body.length));
+      if (status === 200) assert.deepEqual(body, sample);
+    }
+    return { body, headers: response.headers };
+  }
   const saved = await (await edit(200, employeeSession, { ...save,
     media: [{ assetId: image, kind: "image", position: 0, altText: null }] })).json();
   assert.doesNotMatch(await panel(employeeSession), /data-share=|<img class="thumb"/);
@@ -202,20 +270,60 @@ async function exercise(mf, db) {
   const publish = version => edit(200, employeeSession, { ...version, projectId, action: "publish" },
     { "x-editor-user": employee.id });
   await preview(null);
+  await media(404);
+  await media(401, privateFile);
+  await media(200, privateFile, { who: employeeSession });
+  await media(200, privateFile, { who: admin, method: "HEAD" });
+  await media(403, privateFile, { who: admin, extra: { "sec-fetch-site": "cross-site" } });
+  await media(404, privateFile.replace(projectId, randomUUID()), { who: admin });
   const live = await (await publish(saved)).json();
   const original = await preview("Primera");
+  assert.ok(original.includes(origin + visible) && !original.includes("cover.webp"));
+  const full = await media(200);
+  const head = await media(200, visible, { method: "HEAD" });
+  assert.equal(head.headers.get("content-length"), String(sample.length));
+  assert.equal(head.headers.get("accept-ranges"), "bytes");
+  for (const [range, start, end] of [["0-0", 0, 0], ["3-8", 3, 8], ["2-", 2, sample.length - 1],
+    ["-4", sample.length - 4, sample.length - 1], ["0-999", 0, sample.length - 1]]) {
+    const part = await media(206, visible, { range: `bytes=${range}` });
+    assert.equal(part.headers.get("content-range"), `bytes ${start}-${end}/${sample.length}`);
+    assert.deepEqual(part.body, sample.subarray(start, end + 1));
+  }
+  for (const range of ["bytes=4-1", "bytes=0-1,3-4", "bytes=-0", `bytes=${sample.length}-`, "bytes=-"]) {
+    const bad = await media(416, visible, { range });
+    assert.equal(bad.headers.get("content-range"), `bytes */${sample.length}`);
+  }
+  await media(200, visible, { range: "bytes=0-1", extra: { "if-range": '"old"' } });
+  await media(206, visible, { range: "bytes=0-1", extra: { "if-range": full.headers.get("etag") } });
+  await media(404, visible.replace("identity-test", "otro-proyecto"));
+  await media(404, visible.replace(".webp", ".png"));
+  await media(405, visible, { method: "POST" });
+  await bucket.delete(internal);
+  await media(404);
+  await put(Buffer.alloc(sample.length));
+  await media(503);
+  await put(sample);
   assert.ok(original === await preview("Primera", admin));
   const draft = await (await edit(200, employeeSession, { projectId, action: "draft", lockVersion: live.lockVersion })).json();
   const changed = await (await edit(200, employeeSession, { ...save, ...draft, name: "Segunda" })).json();
   for (const q of ["SEGUNDA", "identity-test", origin + "/preview/identity-test?utm=x"]) {
     const html = await panel(employeeSession, `?q=${encodeURIComponent(q)}&days=1&status=Con+cambios&owner=${employee.id}`);
     assert.match(html, /data-project="Segunda"/);
-    assert.ok(html.includes('src="https://media.example.invalid/cover.webp"'));
+    assert.ok(html.includes(`src="${visible}"`));
     assert.ok(html.includes('data-share="/preview/identity-test"'));
   }
   assert.match(await panel(admin, "?status=Publicado"), /Sin proyectos/);
   assert.ok(original === await preview("Primera", admin, "?state=draft"));
+  await media(404, privateFile, { who: admin });
+  await media(200);
+  const burst = Array.from({ length: 12 }, () => send(visible, "", undefined, { range: "bytes=0-1" }));
   const second = await (await publish(changed)).json();
+  for (const r of await Promise.all(burst)) {
+    assert.ok([206, 404].includes(r.status));
+    assert.deepEqual(Buffer.from(await r.arrayBuffer()), sample.subarray(0, r.status === 206 ? 2 : 0));
+  }
+  await media(404);
+  await media(404, visible, { method: "HEAD", who: admin });
   await preview("Segunda", "", `?revisionId=${first.revisionId}`);
   for (const action of ["archive", "unarchive", "restore", "unpublish"]) {
     await edit(403, employeeSession, { action, projectId, lockVersion: second.lockVersion,
@@ -232,10 +340,21 @@ async function exercise(mf, db) {
   await preview("Segunda");
   const recovered = await (await publish(restored)).json();
   assert.ok(original === await preview("Primera"));
+  const archivedLive = await manage("archive", recovered);
+  await media(200);
+  await media(404, privateFile, { who: employeeSession });
+  const activeLive = await manage("unarchive", archivedLive);
   console.log("OK · invitación, roles, autoría de servidor y publicación/republicación por un empleado");
 
   const another = await login({ ...staff, email: "changed@gmail.com" });
   await editorTests({ db, check, send, edit, admin, employee: employeeSession, adminId: id, employeeId: employee.id });
+  const saveMedia = { ...photoJob, action: "commit" };
+  await upload(403, saveMedia, { "x-editor-user": randomUUID() });
+  await upload(409, { ...saveMedia, input: { ...photoJob.input, name: "Otro" } });
+  const receipt = await (await upload(200, saveMedia)).json();
+  assert.deepEqual(await (await upload(200, saveMedia)).json(), receipt);
+  assert.equal(await db.prepare("SELECT asset_id FROM revision_assets WHERE revision_id=?")
+    .bind(receipt.revisionId).first("asset_id"), photo.assetId);
   await run("CREATE TRIGGER skip_revoke BEFORE DELETE ON session BEGIN SELECT RAISE(IGNORE); END");
   await users(503, admin, change("disable"));
   await check(200, session, another);
@@ -248,7 +367,11 @@ async function exercise(mf, db) {
   await edit(401, employeeSession, create);
   assert.equal(await db.prepare("SELECT published_by FROM project_revisions WHERE state='published' AND project_id=?")
     .bind(projectId).first("published_by"), employee.id);
-  await manage("unpublish", recovered, restored.revisionId);
+  await media(401, privateFile, { who: employeeSession });
+  await manage("unpublish", activeLive, restored.revisionId);
+  await media(404, visible, { range: "bytes=0-1" });
+  await media(200, privateFile, { who: admin });
+  console.log("OK · GET, HEAD, Range, D1, R2, permisos, concurrencia, histórico, archivo y revocación");
   assert.doesNotMatch(await panel(admin), /data-share=/);
   await check(404, "/admin/share/identity-test", admin);
   await db.batch(Array.from({ length: 52 }, (_, i) =>
@@ -316,6 +439,7 @@ async function exercise(mf, db) {
   console.log("OK · revocación, reactivación, último admin concurrente, logout, expiración y límite persistente");
   // Fallo real de lectura en D1 desechable, sin reservar un slug especial en producción.
   await run("ALTER TABLE projects RENAME TO unavailable_projects");
+  await media(503);
   const unavailable = await send("/preview/identity-test");
   assert.equal(unavailable.status, 502);
   assert.equal(await unavailable.text(), "Error al cargar la propuesta. Intenta de nuevo en unos minutos.");
@@ -333,7 +457,10 @@ try {
       .map(path => ({ type: "ESModule", path: resolve(server, path) })),
     cf: false, resourcePersistencePath: resolve(root, "v3"),
     d1Databases: { DB: config.d1_databases.find(b => b.binding === "DB").database_id },
+    r2Buckets: { MEDIA_BUCKET: "synthetic" },
     bindings: { ...google.bindings, AUTH_ORIGIN: origin, AUTH_GATE: gate, BETTER_AUTH_SECRET: secret(),
+      MEDIA_S3_ENDPOINT: "http://127.0.0.1:1", MEDIA_BUCKET_NAME: "synthetic",
+      MEDIA_ACCESS_ID: secret(), MEDIA_ACCESS_SECRET: secret(),
       MEDIA_ORIGIN: panel?.local ?? "https://media.example.invalid" },
     outboundService: request => google.respond(request),
   }));

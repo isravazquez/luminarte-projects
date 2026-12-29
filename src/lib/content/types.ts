@@ -7,6 +7,7 @@ export interface Proposal {
   bloom?: "auto" | "on" | "off";
   cover?: string;
   model: string | null;
+  usdz?: string;
   images: readonly string[];
   videos: readonly string[];
 }

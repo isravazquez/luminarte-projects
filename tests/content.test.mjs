@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readStrapiProposal } from "../src/lib/content/strapi.ts";
-import { publicMediaUrl } from "../src/lib/content/d1.ts";
+import { mediaPath } from "../src/lib/storage/delivery.ts";
 
 const origin = "http://127.0.0.1:4319";
 
-test("claves públicas relativas y origen de medios independiente", () => {
-  const media = "https://media.example.invalid";
-  assert.equal(publicMediaUrl(media, "media/a-1.glb"), `${media}/media/a-1.glb`);
-  assert.equal(publicMediaUrl(media, "fixtures/a/test.mp4"), `${media}/fixtures/a/test.mp4`);
+test("medios del mismo origen sin aceptar rutas ni claves de almacenamiento", () => {
+  const id = crypto.randomUUID();
+  assert.equal(mediaPath("live", "fachada", id, "model/gltf-binary"), `/media/live/fachada/${id}.glb`);
+  assert.equal(mediaPath("live", "fachada", id, "text/html"), null);
   for (const key of ["", "../a", "/x", "//other.invalid", "https://other.invalid", "a\\b",
-    "a/./b", "a/%2e%2e/b", "a?x", "x#y", "data:,x"]) assert.equal(publicMediaUrl(media, key), null);
+    "a/./b", "a/%2e%2e/b", "a?x", "x#y", "data:,x"]) assert.equal(mediaPath("live", key, id, "image/png"), null);
 });
 
 test("una lectura por slug, medios planos y anidados, sin campos internos", async (t) => {

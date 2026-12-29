@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { user } from "../db/schema/auth.ts";
-import { publicMediaUrl } from "../content/d1.ts";
+import { mediaPath } from "../storage/delivery.ts";
 
 export const states = ["Borrador", "Publicado", "Con cambios", "Sin publicar"] as const;
 const limit = 25;
@@ -77,10 +77,10 @@ export function listQuery(f: Filters) {
     order by ${order} ${direction},p.id ${direction} limit ${limit + 1}
   )
   select page.*,u.name as owner, coalesce((
-    select a.public_key from revision_options o join assets a on a.id=o.cover_id
+    select a.id || ':' || a.mime_type from revision_options o join assets a on a.id=o.cover_id
     where o.revision_id=page.published and a.kind='image' and a.status='ready'
   ), (
-    select a.public_key from revision_assets m join assets a on a.id=m.asset_id
+    select a.id || ':' || a.mime_type from revision_assets m join assets a on a.id=m.asset_id
     where m.revision_id=page.published and m.kind='image' and a.status='ready'
     order by m.position limit 1
   )) as image from page join user u on u.id=page.updated_by
@@ -92,7 +92,7 @@ type Row = {
   status: typeof states[number]; image: string | null; published: string | null; lockVersion: number;
 };
 
-export async function readProjects(binding: D1Database, f: Filters, mediaOrigin: string) {
+export async function readProjects(binding: D1Database, f: Filters) {
   const db = drizzle(binding);
   const [rows, owners] = await Promise.all([
     db.all<Row>(listQuery(f)),
@@ -116,7 +116,7 @@ export async function readProjects(binding: D1Database, f: Filters, mediaOrigin:
       id: row.id, name: row.name, status: row.status, owner: row.owner,
       management: { projectId: row.id, lockVersion: row.lockVersion, revisionId: row.published, archived: f.archived },
       minutes: Math.max(0, Math.floor((Date.now() / 1000 - row.modified) / 60)),
-      thumbnail: row.image ? publicMediaUrl(mediaOrigin, row.image) : null,
+      thumbnail: row.image ? mediaPath("live", row.slug, row.image.split(":")[0], row.image.split(":")[1]) : null,
       href: row.published ? `/preview/${row.slug}` : null,
     })),
     previous: (f.backwards ? more : f.cursor) ? link(rows[0], "before") : null,

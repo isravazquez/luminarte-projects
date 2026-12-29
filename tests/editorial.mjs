@@ -92,7 +92,10 @@ export async function editorialTests(db) {
     assert.equal(queries, 1);
     return proposal;
   };
-  const url = file => `${origin}/public/${file.assetId}`;
+  const url = file => {
+    const ext = ["glb", "jpg", "webp", "mp4", "png", "mp4"][files.findIndex(f => f.assetId === file.assetId)];
+    return `${origin}/media/live/${create.slug}/${file.assetId}.${ext}`;
+  };
   const initial = {
     slug: create.slug, name: form.name, description: form.description, model: url(files[0]),
     images: form.media.filter(f => f.kind === "image").sort((a, b) => a.position - b.position).map(url),

@@ -1,7 +1,9 @@
 import { projectSlug } from "@lib/admin/document";
 import type { EditorData } from "@lib/admin/editor";
 import { recover, visualEditor } from "./description";
-import { mediaEditor, releaseUnused } from "./media";
+import { mediaEditor, originals, releaseUnused, restoreMedia } from "./media";
+import { FileProblem, uploadSession } from "./saveMedia";
+import { TransferError } from "./transfers";
 import { preview, type Media } from "./preview";
 import "../distribution";
 import { projectActions } from "../projectActions";
@@ -22,7 +24,7 @@ const description = visualEditor($("description"), lines => {
 }, notify);
 const get = () => work;
 const render = preview(get, inspect, notify);
-const media = mediaEditor({ get, change: () => update(), notify, open, action, inspect,
+const media = mediaEditor({ get, change: () => { update(); checkpoint(); releaseUnused([work]); }, notify, open, action, inspect,
   release: () => releaseUnused([work]) });
 let baseline = JSON.stringify(work);
 let dirty = false;
@@ -82,8 +84,7 @@ function update(withMedia = true) {
   $("slug").title = data.permanent ? "Enlace permanente" : "Se fija al publicar";
   $("save").disabled = saving || publishing || (!dirty && !!data.base);
   $("options").disabled = saving || publishing;
-  $("publish").disabled = saving || publishing || !data.base?.draft || dirty || !work.name.trim() ||
-    work.media.some(m => m.url.startsWith("blob:"));
+  $("publish").disabled = saving || publishing || !data.base?.draft || dirty || !work.name.trim();
   $("publish").textContent = data.published ? "Actualizar" : "Publicar";
   $("publish").title = dirty ? "Guarda los cambios antes de publicar" :
     !data.base?.draft ? "No hay un borrador guardado" : data.published ? "Actualizar publicación" : "Publicar borrador";
@@ -108,8 +109,10 @@ if (!data.base) {
   }
 }
 const key = `luminarte.editor.v1.${userId}.${data.id}`;
+const uploads = uploadSession(`${key}.upload`, userId);
 const lifetime = 60 * 60 * 1000;
 function forget() {
+  uploads.forget();
   $("recover").hidden = true;
   try { sessionStorage.removeItem(key); } catch { /* Sin almacenamiento local. */ }
 }
@@ -118,10 +121,16 @@ function textChanged() {
   work.name = name.value;
   name.setCustomValidity("");
   update(false);
+  checkpoint();
+}
+function checkpoint() {
   if (!dirty) return forget();
   try {
     sessionStorage.setItem(key, JSON.stringify({
       name: work.name, lines: work.description, base: data.base, expires: Date.now() + lifetime,
+      layout: { ...work, description: [], media: work.media.map(({ file, url, usdz, ...item }) => ({
+        ...item, usdz: usdz && { ...usdz, file: undefined, url: undefined },
+      })) },
     }));
   } catch { notify("No hay recuperación local disponible. Guarda antes de salir."); }
 }
@@ -137,9 +146,29 @@ function offerRecovery() {
     const prompt = $("recover");
     const [restore, discard] = prompt.querySelectorAll("button");
     prompt.hidden = false;
-    if (stale) prompt.querySelector("span")!.textContent = "La versión guardada cambió. Recupera tu texto como copia.";
-    restore.onclick = () => {
+    const existing = new Set(originals(work).map(({ item }) => item.id));
+    const missing = item.layout ? originals(item.layout).filter(({ item }) => !existing.has(item.id)) : [];
+    if (item.layout) prompt.querySelector("span")!.textContent = "Hay cambios sin guardar.";
+    if (missing.length) prompt.querySelector("span")!.textContent = `Para recuperar, vuelve a elegir: ${missing.map(m => m.item.name).join(", ")}.`;
+    if (stale) prompt.querySelector("span")!.prepend("La versión cambió. Recupera como copia. ");
+    const restoreDraft = async (files: File[], onlyText = false) => {
       if (Date.now() >= item.expires) return forget();
+      if (item.layout && !onlyText) {
+        const fields = document.querySelector<HTMLElement>(".fields")!;
+        fields.inert = true;
+        $("drop").setAttribute("aria-busy", "true");
+        try {
+          if (!await restoreMedia(structuredClone(item.layout), work, files)) {
+            return notify("Los archivos no coinciden. Elige los originales de la lista.");
+          }
+        } catch {
+          return notify("No se pudieron leer los originales. Vuelve a elegirlos.");
+        } finally {
+          fields.inert = false;
+          $("drop").removeAttribute("aria-busy");
+          releaseUnused([work]);
+        }
+      }
       name.value = item.name;
       description.set(lines);
       work.description = lines;
@@ -147,7 +176,22 @@ function offerRecovery() {
       if (stale) data.base = item.base;
       prompt.hidden = true;
       textChanged();
+      update();
       if (stale) conflict();
+    };
+    if (missing.length) {
+      const text = document.createElement("button");
+      text.textContent = "Solo texto";
+      text.onclick = () => void restoreDraft([], true);
+      prompt.appendChild(text);
+    }
+    restore.onclick = () => {
+      if (!missing.length) return restoreDraft([]);
+      const picker = document.createElement("input");
+      picker.type = "file";
+      picker.multiple = true;
+      picker.onchange = () => restoreDraft(Array.from(picker.files ?? []));
+      picker.click();
     };
     discard.onclick = forget;
   } catch { forget(); }
@@ -173,40 +217,42 @@ async function save(copy = false) {
     return;
   }
   if ($("drop").hasAttribute("aria-busy")) return notify("Espera a que termine la lectura de los archivos");
-  if (work.media.some(m => m.url.startsWith("blob:"))) {
-    open("Archivos solo locales", "Las cargas aún no están disponibles. Quita los archivos locales para guardar el borrador.");
-    return;
-  }
-  const projectId = copy ? crypto.randomUUID() : data.id;
+  const projectId = copy ? uploads.copyId() ?? crypto.randomUUID() : data.id;
   const positions = { image: 0, video: 0, model: 0 };
   const command = {
     action: "write", projectId, base: copy ? null : data.base, copyFrom: copy ? data.id : undefined,
     name: name.value.trim(), richText: { version: 1, lines: work.description },
     coverId: work.cover ?? null, bloom: !work.automaticBloom && work.media.some(m => m.kind === "model")
       ? work.bloom ? "on" : "off" : "auto",
-    media: work.media.map(({ id, kind, altText }) => ({ assetId: id, kind, position: positions[kind]++, altText: altText ?? null })),
-  };
+    media: work.media.flatMap(({ id, kind, altText, usdz }) => [
+      { assetId: id, kind, position: positions[kind]++, altText: altText ?? null },
+      ...(usdz ? [{ assetId: usdz.id, kind: "usdz", position: 0, altText: null, modelAssetId: id }] : []),
+    ]),
+  } as const;
   saving = true;
   const fields = document.querySelector<HTMLElement>(".fields")!;
   fields.inert = true;
   update(false);
   try {
-    const response = await fetch("/api/editorial", {
-      method: "POST", credentials: "same-origin", redirect: "error",
-      headers: { "Content-Type": "application/json", "X-Editor-User": userId },
-      body: JSON.stringify(command),
-    });
-    if (response.status === 401 || response.status === 403) {
-      open("Acceso no disponible", "Conserva esta pestaña y vuelve a iniciar sesión con la misma cuenta.");
-      action("Abrir acceso", () => window.open("/login", "_blank", "noopener"));
-      return;
-    }
-    const result = await response.json().catch(() => null) as Record<string, unknown> | null;
-    if (!response.ok) {
-      if (!copy && response.status === 409 && (result?.code === "conflict" || result?.code === "draft")) return conflict();
-      open("No se guardó el borrador", typeof result?.message === "string" ? result.message :
-        "Revisa los datos y el tamaño de la descripción. Tus cambios siguen aquí.");
-      return;
+    let result: Record<string, unknown> | null;
+    if (work.media.length && (copy || originals(work).some(({ item }) => item.file))) {
+      open("Preparando archivos");
+      const { media: _media, coverId: _cover, ...intent } = command;
+      result = await uploads.save(work, intent, dialog, content, $("dialog-title"), checkpoint);
+    } else {
+      const response = await fetch("/api/editorial", {
+        method: "POST", credentials: "same-origin", redirect: "error",
+        headers: { "Content-Type": "application/json", "X-Editor-User": userId },
+        body: JSON.stringify(command),
+      });
+      if (response.status === 401 || response.status === 403) throw new TransferError(response.status);
+      result = await response.json().catch(() => null) as Record<string, unknown> | null;
+      if (!response.ok) {
+        if (!copy && response.status === 409 && (result?.code === "conflict" || result?.code === "draft")) return conflict();
+        open("No se guardó el borrador", typeof result?.message === "string" ? result.message :
+          "Revisa los datos y el tamaño de la descripción. Tus cambios siguen aquí.");
+        return;
+      }
     }
     if (typeof result?.revisionId !== "string" || typeof result.lockVersion !== "number" || typeof result.editVersion !== "number") {
       throw new Error("Guardado sin confirmar");
@@ -224,8 +270,22 @@ async function save(copy = false) {
     baseline = JSON.stringify(work);
     document.querySelector("h1")!.textContent = "Editar proyecto";
     history.replaceState(null, "", `${listing}/${projectId}`);
+    media();
     notify("Borrador guardado");
-  } catch {
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") return notify("Subida cancelada. Conservas tus cambios.");
+    if (error instanceof TransferError && error.status === 409 && !copy) return conflict();
+    if (error instanceof TransferError && [401, 403].includes(error.status)) {
+      open("Acceso no disponible", "Conserva esta pestaña y vuelve a iniciar sesión con la misma cuenta.");
+      action("Abrir acceso", () => window.open("/login", "_blank", "noopener"));
+      return;
+    }
+    if (error instanceof TransferError || error instanceof FileProblem) {
+      open("No se guardó el borrador", error.message);
+      if (error instanceof TransferError) action("Reintentar", () => void save(copy), true);
+      action("Volver al editor", () => {});
+      return;
+    }
     open("Guardado sin confirmar", "Tus cambios siguen aquí. Comprueba la versión guardada antes de volver a intentarlo.");
   } finally {
     fields.inert = false;

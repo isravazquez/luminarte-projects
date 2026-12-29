@@ -1,6 +1,7 @@
 ---
 const {
   url,
+  iosSrc,
   name = "N/A",
   isInteractive = true,
   height = "360px",
@@ -57,6 +58,7 @@ const {
     class="lv-model-viewer"
     style={`height:${height}; width:100%;`}
     src={url}
+    ios-src={iosSrc}
     ar
     ar-modes="scene-viewer quick-look"
     autoplay

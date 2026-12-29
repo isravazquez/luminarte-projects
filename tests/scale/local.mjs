@@ -11,7 +11,7 @@ export async function local(path, run) {
     persist: { path: resolve(path, "v3") },
   });
   try {
-    return await run(proxy.env.DB);
+    return await run(proxy.env.DB, proxy.env.MEDIA_BUCKET);
   } finally {
     await proxy.dispose();
   }
