@@ -134,10 +134,12 @@ export function transferMedia(options: Options) {
       const count = transfer(size).parts;
       const key = `media-parts:${id}`;
       const tags = multipart ? receipts(key, count) : [];
-      const chunks = Array.from({ length: count }, (_, i) =>
-        multipart ? file.slice(i * partBytes, (i + 1) * partBytes) : file);
-      const done = chunks.map((chunk, i) => tags[i] ? chunk.size : 0);
-      const missing = chunks.map((_, i) => i + 1).filter(n => !tags[n - 1]);
+      // Conservar tamaños, no los Blob de todas las partes. Chromium puede agotar
+      // su almacén de Blob antes del primer PUT si se fragmenta todo de una vez.
+      const sizes = Array.from({ length: count }, (_, i) =>
+        multipart ? Math.min(partBytes, size - i * partBytes) : size);
+      const done = sizes.map((bytes, i) => tags[i] ? bytes : 0);
+      const missing = sizes.map((_, i) => i + 1).filter(n => !tags[n - 1]);
       update(done.reduce((a, b) => a + b, 0));
       const sign = (numbers: number[]) => call<{ received: boolean; parts: Ticket[] }>({ action: "sign", id, numbers });
       let received = false;
@@ -155,10 +157,13 @@ export function transferMedia(options: Options) {
               const fresh = attempt ? await sign([n + 1]) : batch;
               if (fresh.received) { received = true; return ""; }
               report(0);
-              return put(attempt ? fresh.parts[0] : ticket, chunks[n], multipart, signal, report);
+              // Volver a crear la vista al reintentar: un Blob inválido no se recupera.
+              const offset = n * partBytes;
+              const chunk = multipart ? file.slice(offset, offset + sizes[n]) : file;
+              return put(attempt ? fresh.parts[0] : ticket, chunk, multipart, signal, report);
             });
             if (multipart) remember(key, tags);
-            report(chunks[n].size);
+            report(sizes[n]);
           }));
         }
       }

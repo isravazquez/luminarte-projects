@@ -130,6 +130,7 @@ jobs:
           trap 'kill "$panel" 2>/dev/null || true' EXIT
           curl -kfsS --retry-connrefused --retry 30 --retry-delay 1 --max-time 5 https://127.0.0.1:4328/login -o /dev/null
           node tests/editor-media.mjs
+          node tests/editor-media.mjs --max
       - name: Nine published D1 proposals on the local production build
         run: |
           node tests/fixtures/baseline/server.mjs &

@@ -77,8 +77,12 @@ function label(url) {
 const transport = createServer(async (req, res) => {
   const url = new URL(req.url, signing.endpoint);
   const target = label(url);
-  if (target) res.on("close", () => console.log("loopback", { ...target, method: req.method,
-    complete: req.complete, status: res.writableFinished ? res.statusCode : 0 }));
+  if (target) res.on("close", () => {
+    if (!req.complete || !res.writableFinished || res.statusCode >= 400) {
+      console.log("loopback", { ...target, method: req.method, complete: req.complete,
+        status: res.writableFinished ? res.statusCode : 0 });
+    }
+  });
   res.setHeader("Access-Control-Allow-Origin", origin ?? "null");
   res.setHeader("Access-Control-Allow-Methods", "PUT");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type,If-None-Match");
@@ -100,7 +104,10 @@ const transport = createServer(async (req, res) => {
     const result = upload ? await bucket.resumeMultipartUpload(key, upload).uploadPart(part, data)
       : await bucket.put(key, data, { httpMetadata: { contentType: req.headers["content-type"] } });
     res.writeHead(200, { ETag: `"${result.etag}"` }).end();
-  } catch { console.log("Error del simulador", target); res.writeHead(500).end(); }
+  } catch {
+    if (target) console.log("Error del simulador", target);
+    res.writeHead(500).end();
+  }
   finally { inFlight--; }
 });
 let app;
