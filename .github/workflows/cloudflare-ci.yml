@@ -7,6 +7,7 @@ on:
       - 'src/**'
       - 'public/**'
       - 'tests/**'
+      - 'validation/**'
       - 'migrations/**'
       - 'scripts/sync-viewer.mjs'
       - 'package*.json'
@@ -18,6 +19,9 @@ on:
   push:
     branches: [refactor/cloudflare]
   workflow_call:
+    outputs:
+      full_ci_sha:
+        value: ${{ jobs.evidence.outputs.sha }}
 
 permissions:
   contents: read
@@ -102,6 +106,10 @@ jobs:
           node_modules/.bin/astro build --root tests/editor
       - name: Proposal contract
         run: npm run test:content
+      - name: Offline validation package, deployment guards and identity transition
+        run: |
+          node --test tests/validation.test.mjs
+          node tests/identity.mjs --transition
       - name: Disposable D1 migrations, integrity, atomicity and concurrent edits
         run: npm run test:db
       - name: Offline OIDC, users, sessions, panel SSR, editor conflicts, publishing and sharing
@@ -151,14 +159,14 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [[ "$BASE" =~ ^0+$ ]]; then BASE=$(git hash-object -t tree /dev/null); fi
-          changes=$(git diff --name-only "$BASE" HEAD -- src/lib/db/ src/lib/content/ src/lib/admin/ src/lib/storage/ src/components/admin/editor/transfers.ts migrations/ drizzle.config.ts tests/scale/ tests/transfers.mjs .github/workflows/cloudflare-ci.yml)
+          changes=$(git diff --name-only "$BASE" HEAD -- src/lib/db/ src/lib/content/ src/lib/admin/ src/lib/storage/ src/components/admin/editor/transfers.ts migrations/ drizzle.config.ts tests/scale/ tests/transfers.mjs validation/ .github/workflows/cloudflare-ci.yml)
           if [[ -n "$changes" ]]; then
             echo 'scale=true' >> "$GITHUB_OUTPUT"
           fi
 
   scale:
     needs: projects
-    if: needs.projects.outputs.scale == 'true'
+    if: github.event_name == 'workflow_dispatch' || needs.projects.outputs.scale == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -188,3 +196,17 @@ jobs:
           if [[ "${{ matrix.media }}" == glb-usdz ]]; then args+=(--usdz); fi
           node tests/scale/run.mjs "${args[@]}"
           node tests/scale/run.mjs --rich "${args[@]}"
+
+  evidence:
+    if: always() && github.event_name == 'workflow_dispatch'
+    needs: [checks, projects, scale]
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.confirm.outputs.sha }}
+    steps:
+      - id: confirm
+        run: |
+          test '${{ needs.checks.result }}' = success
+          test '${{ needs.projects.result }}' = success
+          test '${{ needs.scale.result }}' = success
+          echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
