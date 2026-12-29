@@ -4,9 +4,10 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { editProject, EditorialError } from "../db/editorial";
 import { authorizedSession, createAuth } from "./options";
 import { editorialCommand, manageUser, userCommand } from "./commands";
+import { mediaCommand, type MediaBindings } from "../storage/http";
 
 // Opcionales para que las propuestas públicas funcionen sin configurar identidad.
-type Bindings = {
+type Bindings = MediaBindings & {
   AUTH_ORIGIN?: string;
   AUTH_GATE?: string;
   BETTER_AUTH_SECRET?: string;
@@ -21,6 +22,7 @@ const session = "/api/auth/session";
 const routes = new Map([
   [start, "POST"], [logout, "POST"], [callback, "GET"], [session, "GET"],
   ["/api/users", "POST"], ["/api/editorial", "POST"],
+  ["/api/media/uploads", "POST"],
 ]);
 const privateHeaders = {
   "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow",
@@ -72,7 +74,7 @@ async function handle(request: Request, bindings: Bindings & { DB: D1Database })
   if ((url.search && path !== callback) || (path === "/login" ? !post && request.method !== "GET" :
         routes.get(path) !== request.method)) return empty();
 
-  const command = path === "/api/users" || path === "/api/editorial";
+  const command = path === "/api/users" || path === "/api/editorial" || path === "/api/media/uploads";
   if (post && (request.headers.get("origin") !== origin || request.headers.get("sec-fetch-site") === "cross-site" ||
       request.headers.get("content-type")?.split(";")[0] !==
         (command ? "application/json" : "application/x-www-form-urlencoded") ||
@@ -112,6 +114,11 @@ async function handle(request: Request, bindings: Bindings & { DB: D1Database })
     if (!actor) return empty(401);
     if (path === session) return json({ id: actor.userId, role: actor.role });
     const body: unknown = await request.json().catch(() => null);
+    if (path === "/api/media/uploads") {
+      if (request.headers.get("x-editor-user") !== actor.userId) return empty(403);
+      const reply = await mediaCommand(DB, actor, bindings, body);
+      return reply.status === 200 ? json(reply.data) : empty(reply.status);
+    }
     if (path === "/api/users") {
       if (actor.role !== "admin") return empty(403);
       const parsed = userCommand.safeParse(body);
