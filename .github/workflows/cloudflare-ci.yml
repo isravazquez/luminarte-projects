@@ -74,6 +74,8 @@ jobs:
   projects:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      scale: ${{ steps.scope.outputs.scale }}
     env:
       ASTRO_TELEMETRY_DISABLED: '1'
       WRANGLER_SEND_METRICS: 'false'
@@ -104,6 +106,30 @@ jobs:
         run: npm run test:db
       - name: Offline OIDC, users, sessions, panel SSR, editor conflicts, publishing and sharing
         run: npm run test:auth
+      - name: Local multipart, media validation, quarantine and interruption recovery
+        timeout-minutes: 5
+        run: |
+          npm run test:transfers
+          npm run test:integrity
+          node tests/maintenance.mjs
+      - name: Local workerd limits, D1 delivery plans and incremental cleanup
+        timeout-minutes: 8
+        run: |
+          node tests/integrity-scale.mjs
+          node tests/delivery-scale.mjs
+          node tests/maintenance-scale.mjs
+      - name: Synthetic uploads and editor recovery in Chrome
+        timeout-minutes: 5
+        run: |
+          npm --prefix experiments/cloudflare-poc ci --no-fund --no-audit
+          export TEST_CHROME="$(command -v google-chrome)"
+          test -x "$TEST_CHROME"
+          node tests/transfers.mjs --browser
+          node tests/identity.mjs --panel &
+          panel=$!
+          trap 'kill "$panel" 2>/dev/null || true' EXIT
+          curl -kfsS --retry-connrefused --retry 30 --retry-delay 1 --max-time 5 https://127.0.0.1:4328/login -o /dev/null
+          node tests/editor-media.mjs
       - name: Nine published D1 proposals on the local production build
         run: |
           node tests/fixtures/baseline/server.mjs &
@@ -124,16 +150,40 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [[ "$BASE" =~ ^0+$ ]]; then BASE=$(git hash-object -t tree /dev/null); fi
-          changes=$(git diff --name-only "$BASE" HEAD -- src/lib/db/ src/lib/content/ src/lib/admin/ migrations/ drizzle.config.ts tests/scale/)
+          changes=$(git diff --name-only "$BASE" HEAD -- src/lib/db/ src/lib/content/ src/lib/admin/ src/lib/storage/ migrations/ drizzle.config.ts tests/scale/ .github/workflows/cloudflare-ci.yml)
           if [[ -n "$changes" ]]; then
             echo 'scale=true' >> "$GITHUB_OUTPUT"
           fi
+
+  scale:
+    needs: projects
+    if: needs.projects.outputs.scale == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        media: [glb, glb-usdz]
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+      WRANGLER_SEND_METRICS: 'false'
+      WRANGLER_HIDE_BANNER: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund
       - name: Local D1 scale with plain and rich revisions (5k, 10k, 20k)
-        if: steps.scope.outputs.scale == 'true'
         run: |
           node tests/fixtures/baseline/server.mjs &
           fixtures=$!
           trap 'kill "$fixtures" 2>/dev/null || true' EXIT
           curl -fsS --retry-connrefused --retry 30 --retry-delay 1 --max-time 5 http://127.0.0.1:4319/api/projects -o /dev/null
-          node tests/scale/run.mjs
-          node tests/scale/run.mjs --rich
+          args=()
+          if [[ "${{ matrix.media }}" == glb-usdz ]]; then args+=(--usdz); fi
+          node tests/scale/run.mjs "${args[@]}"
+          node tests/scale/run.mjs --rich "${args[@]}"
