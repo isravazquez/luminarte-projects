@@ -59,6 +59,7 @@ de autenticación suspendida. Próxima entrega propuesta: E2, fases 2 y 3.
 | E3 | 5. Contenido | Resolver la revisión publicada desde D1; compilar sin `CMS_URL` ni `CMS_TOKEN`. Probar ausencia de llamadas a Strapi. | 1–1.5 |
 | E3 | 6. Panel | Buscar, filtrar, paginar (25), crear, editar y previsualizar borradores. Probar colisiones, concurrencia y autoría. | 2–3 |
 | E4 | 7. Archivos | Cargas directas, validación, progreso, reintento, reemplazo y orden. Verificar aislamiento de borradores y limpieza segura. | 3–5 |
+| E4 | 7J. Compatibilidad multimedia real | Tras la revisión de seguridad para cargas reales y antes de producción, probar el corpus preparado por LuminArte según los criterios siguientes. | Por evaluar |
 | E4 | 8. Publicación | Probar publicar, modificar, descartar, despublicar, archivar y restaurar sin perder la versión vigente ante un fallo. | 2–3 |
 | E5 | 9. Página pública | Comparar con la línea base, incluyendo dispositivos reales, enlaces, acciones comerciales y previsualización social. | 1.5–2.5 |
 | E5 | 10. Rendimiento y seguridad | Repetir presupuestos de CPU, revisar caché, permisos, secretos, validación y rutas sin autenticación. | 1.5–3 |
@@ -66,8 +67,25 @@ de autenticación suspendida. Próxima entrega propuesta: E2, fases 2 y 3.
 | E6 | 12. Lanzamiento | Revisar dominio, reversión, métricas y recorrido integral con tres usuarios. Publicar solo tras autorización. | 1–2 |
 
 Las fases 4 y 5 pueden avanzar tras la 3. La 6 requiere ambas. La 11 puede avanzar
-tras la 8. El lanzamiento exige cerrar 10 y 11. Estimación global inicial: unas
+tras la 8. El lanzamiento exige cerrar 7J, 10 y 11. Estimación global inicial: unas
 22–38 jornadas-persona, a revisar con E1.
+
+### 7J · Compatibilidad multimedia antes de producción
+
+Tras 7I y con autorización expresa, LuminArte preparará fotografías originales,
+MP4 de iPhone H.264 y HEVC, GLB comerciales y USDZ con capas USDA y USDC.
+Incluir modelos animados, materiales emisivos y texturas. Registrar herramienta,
+versión y ajustes de exportación. Contrastar los resultados de preparación,
+vista previa, guardado, reproducción, Bloom y Quick Look en dispositivos físicos.
+Comprobar SHA-256 del original, recursos internos, mensajes de rechazo,
+memoria y coste de CPU, distinguiendo laboratorio de Workers real.
+
+Registrar por muestra qué funciona, qué se rechaza y por qué. Decidir con
+LuminArte las restricciones y alternativas antes del lanzamiento y repetir la
+revisión de seguridad. Se conserva el perfil de [7D](PHASE_7D.md), incluido
+el rechazo **provisional** de capas USDC y de video HEVC/H.265 (`hvc1` y
+`hev1`); el MP4 actual requiere H.264/AVC compatible. No se anticipan conversiones, servicios ni
+infraestructura. La compatibilidad futura sigue abierta.
 
 ## Fase 1: validación técnica previa a la implementación definitiva
 
