@@ -1,5 +1,12 @@
 # Luminarte Projects — Plan de implementación aprobado
 
+**29/12/2026 · 7H.** [Inventario 7H.2 aprobado](PHASE_7H_2.md) y
+[preparación local 7H.3](PHASE_7H_3.md). La D1 experimental queda como origen
+y recuperación; la nueva D1 se preparará desde vacío sólo con autorización de 7H.4.
+R2 ya está contratado; un bucket Standard privado de ubicación automática en
+7H.5, independiente de SaveTheDate. El procedimiento histórico de la PoC no
+sirve para publicar la aplicación integrada. Sin cron ni cambio de plan.
+
 Decisión: modernizar `luminarte-projects` sobre su interfaz pública actual. El primer
 entregable valida la arquitectura antes de construir la administración definitiva.
 La [línea base](BASELINE.md) documenta el punto de partida. Aprobar el plan no equivale

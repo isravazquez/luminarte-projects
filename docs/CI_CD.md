@@ -1,4 +1,27 @@
-# 1F.4C.1 · GitHub Actions y validación temporal en workers.dev
+# GitHub Actions y validación temporal en workers.dev
+
+## 7H.3 · Procedimiento local vigente
+
+El cambio local de `cloudflare-deploy.yml` sustituye las operaciones de la PoC por
+un control previo sin secretos ni llamadas a Cloudflare. No está publicado.
+El formulario conserva `initialize_d1=false`; no usar el workflow remoto histórico
+para la aplicación integrada. Sin Workers Builds, cron ni despliegue automático.
+
+En un futuro dispatch, la CI reutilizable exige `checks`, `projects` y ambas variantes
+de `scale` satisfactorias y devuelve el SHA del evento. El trabajo manual verifica
+ese SHA contra HEAD y la punta de la rama tras el checkout, repositorio, rama,
+entorno `cloudflare-validation`, subdominio y D1 experimental. Sin operación
+se ejecuta sólo el control local. Cualquier `VALIDATION_OPERATION` detiene el flujo.
+El contrato de intención `acción:número:sha:versión` sólo se ensaya con datos
+sintéticos; ni siquiera una intención válida habilita escrituras. Una futura intervención
+deberá volver a comprobar versión activa, punta de rama, inventario, respaldo y
+autorización justo antes de actuar. La CI no hereda secretos.
+
+Mantener `D1_DATABASE_ID` para el origen. `APP_D1_DATABASE_ID` designará
+exclusivamente la base limpia, tras comprobar su identidad independiente.
+Ver [inventario](PHASE_7H_2.md) y [pruebas y procedimiento 7H.4](PHASE_7H_3.md).
+
+## Archivo histórico 1F.4C.1 · No ejecutar estos pasos en 7H
 
 **Bloque A, solo local.** Última referencia conocida: `9ad3824`, Worker `5cafdca0-e648-4064-847e-54d4ad60e6c7`. La variante [Google OAuth](PHASE_1F_4B.md) no está publicada. [Controles y recuperación](PHASE_1F_4C_1.md). Solo la operación `migrate` puede aplicar `0003_google.sql`; ni la verificación ni la publicación alteran el esquema. Cada intervención futura requiere aprobación independiente. No usar `staging` para publicar.
 
