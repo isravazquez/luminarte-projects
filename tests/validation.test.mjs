@@ -1,0 +1,124 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import test from "node:test";
+import { validationDatabaseId } from "../experiments/cloudflare-poc/validation/preflight.mjs";
+import { mediaOrigin, signPut } from "../src/lib/storage/sign.ts";
+import { application, checkWorker, cors, origin, runtimeSecrets, validationConfig, worker } from "../validation/config.mjs";
+import { baseline, intent, preflight } from "../validation/release.mjs";
+
+const build = JSON.parse(readFileSync("dist/server/wrangler.json", "utf8"));
+const sha = "b".repeat(40);
+const env = {
+  GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: "isravazquez/luminarte-projects",
+  GITHUB_REF: "refs/heads/refactor/cloudflare", GITHUB_EVENT_NAME: "workflow_dispatch",
+  GITHUB_RUN_NUMBER: "42", GITHUB_RUN_ATTEMPT: "1", GITHUB_SHA: sha, FULL_CI_SHA: sha,
+  ACTIVE_VERSION: baseline, RELEASE_ENVIRONMENT: "cloudflare-validation", INITIALIZE_D1: "false",
+  WORKERS_SUBDOMAIN: "luminarte", CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
+  D1_DATABASE_ID: validationDatabaseId, APP_D1_DATABASE_ID: crypto.randomUUID(),
+  GOOGLE_CLIENT_ID: "offline.apps.googleusercontent.com", MEDIA_BUCKET_NAME: "luminarte-projects-media",
+};
+const inventory = {
+  account: env.CLOUDFLARE_ACCOUNT_ID, worker,
+  databases: [{ name: "luminarte-projects-db", uuid: validationDatabaseId },
+    { name: application, uuid: env.APP_D1_DATABASE_ID }, { name: "other", uuid: crypto.randomUUID() }],
+  bucket: { name: env.MEDIA_BUCKET_NAME, public: false, storageClass: "Standard", cors: [cors] },
+};
+
+test("paquete Astro aislado: Wrangler local, recursos explícitos, sin secretos ni simuladores", () => {
+  const secrets = Object.fromEntries(["VALIDATION_GATE", "VALIDATION_AUTH_SECRET", "GOOGLE_CLIENT_SECRET",
+    "MEDIA_ACCESS_ID", "MEDIA_ACCESS_SECRET"].map(key => [key, crypto.randomUUID()]));
+  const bindings = runtimeSecrets(secrets);
+  assert.ok(bindings.AUTH_GATE === secrets.VALIDATION_GATE && bindings.BETTER_AUTH_SECRET === secrets.VALIDATION_AUTH_SECRET);
+  assert.throws(() => runtimeSecrets({ ...secrets, VALIDATION_GATE: secrets.VALIDATION_AUTH_SECRET }));
+  for (const key of Object.keys(secrets)) assert.throws(() => runtimeSecrets({ ...secrets, [key]: "" }));
+  const config = validationConfig(build, { ...env, ...secrets }, inventory);
+  assert.equal(config.vars.AUTH_ORIGIN, "https://luminarte-projects.luminarte.workers.dev");
+  assert.equal(config.d1_databases[0].database_id, env.APP_D1_DATABASE_ID);
+  assert.deepEqual(config.r2_buckets, [{ binding: "MEDIA_BUCKET", bucket_name: env.MEDIA_BUCKET_NAME }]);
+  assert.deepEqual(cors, { AllowedOrigins: [origin], AllowedMethods: ["PUT"],
+    AllowedHeaders: ["Content-Type", "If-None-Match"], ExposeHeaders: ["ETag"], MaxAgeSeconds: 600 });
+  mkdirSync(".wrangler", { recursive: true });
+  const root = mkdtempSync(resolve(".wrangler/validation-"));
+  try {
+    cpSync("dist", `${root}/dist`, { recursive: true });
+    writeFileSync(`${root}/dist/server/wrangler.json`, JSON.stringify(config));
+    execFileSync(resolve("node_modules/.bin/wrangler"), ["deploy", "--dry-run", "--config",
+      "dist/server/wrangler.json", "--outdir", "package"], { cwd: root, stdio: "pipe",
+      env: { PATH: process.env.PATH, HOME: root, CI: "1", WRANGLER_SEND_METRICS: "false" } });
+    for (const dir of ["dist", "package"]) {
+      for (const entry of readdirSync(`${root}/${dir}`, { recursive: true, withFileTypes: true })) {
+        if (!entry.isFile()) continue;
+        const file = resolve(entry.parentPath, entry.name);
+        const bytes = readFileSync(file);
+        assert.ok(!/\.env|\.dev\.vars|\.pem$|\.sql$/.test(entry.name));
+        assert.ok(!Object.values(secrets).some(value => bytes.includes(value)));
+        if (!/\.(?:m?js|json|html)$/.test(file)) continue;
+        const text = bytes.toString();
+        assert.ok(!/mock_mail|127\.0\.0\.1:4319|projects\.invalid|synthetic\.admin|local-put|\/api\/health|X-Poc-Worker|BEGIN PRIVATE KEY/.test(text));
+        if (file.includes("/dist/client/")) assert.ok(!/MEDIA_ACCESS_SECRET|BETTER_AUTH_SECRET|GOOGLE_CLIENT_SECRET/.test(text));
+      }
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("D1 y R2: excluir origen, terceros, destinos ambiguos y políticas abiertas", () => {
+  for (const id of [undefined, validationDatabaseId, inventory.databases[2].uuid, build.d1_databases[0].database_id]) {
+    assert.throws(() => validationConfig(build, { ...env, APP_D1_DATABASE_ID: id }, inventory));
+  }
+  for (const mismatch of [{ databases: [...inventory.databases, inventory.databases[1]] },
+    { account: "c".repeat(32) }, { worker: "other" }]) {
+    assert.throws(() => validationConfig(build, env, { ...inventory, ...mismatch }));
+  }
+  for (const change of [{ public: true }, { name: "other" }, { storageClass: "InfrequentAccess" },
+    { cors: [{ ...cors, AllowedOrigins: ["*"] }] }]) {
+    assert.throws(() => validationConfig(build, env, { ...inventory, bucket: { ...inventory.bucket, ...change } }));
+  }
+  const vars = validationConfig(build, env, inventory).vars;
+  const endpoint = mediaOrigin(vars);
+  assert.ok(endpoint && endpoint === vars.MEDIA_S3_ENDPOINT);
+  for (const value of [undefined, endpoint.replace("https:", "http:"), endpoint.replace("//", "//user@"),
+    `${endpoint}?x`, `${endpoint}/`, endpoint.replace("a".repeat(32), "b".repeat(32))]) {
+    assert.equal(mediaOrigin({ ...vars, MEDIA_S3_ENDPOINT: value }), "");
+  }
+  assert.equal(mediaOrigin({ ...vars, MEDIA_BUCKET_NAME: "other" }), "");
+  assert.throws(() => signPut({ endpoint, bucket: "other", access: "test", secret: "test" },
+    `pending/${crypto.randomUUID()}`, "image/png", 1, Math.floor(Date.now() / 1000) + 60), /configuration/);
+});
+
+test("dispatch: CI completa del mismo SHA, ejecución única y cierre de todas las acciones remotas", () => {
+  preflight(env);
+  for (const mismatch of [{ GITHUB_REF: "refs/heads/main" }, { GITHUB_REPOSITORY: "fork/project" },
+    { GITHUB_EVENT_NAME: "push" }, { RELEASE_ENVIRONMENT: "Production" }, { INITIALIZE_D1: "true" },
+    { FULL_CI_SHA: "" }, { FULL_CI_SHA: "c".repeat(40) }, { VALIDATION_OPERATION: "deploy" }]) {
+    assert.throws(() => preflight({ ...env, ...mismatch }));
+  }
+  for (const action of ["verify-schema", "verify-identity", "verify-storage", "migrate-app", "transfer-identity",
+    "deploy-validation", "smoke", "recover-worker"]) {
+    const version = action === "recover-worker" ? crypto.randomUUID() : baseline;
+    const request = { ...env, ACTIVE_VERSION: version, VALIDATION_OPERATION: `${action}:42:${sha}:${version}` };
+    assert.equal(intent(request), action);
+    assert.throws(() => preflight(request));
+    for (const change of [{ GITHUB_RUN_NUMBER: "43" }, { GITHUB_RUN_ATTEMPT: "2" }, { ACTIVE_VERSION: "" }]) {
+      assert.throws(() => intent({ ...request, ...change }));
+    }
+  }
+});
+
+test("recuperación: cada versión debe volver con su D1 y sus bindings compatibles", () => {
+  const previous = { ...inventory, versions: [{ id: baseline, percentage: 100 }],
+    bindings: [{ type: "d1", name: "DB", id: validationDatabaseId }] };
+  const next = crypto.randomUUID();
+  const integrated = { ...inventory, versions: [{ id: next, percentage: 100 }], bindings: [
+    { type: "d1", name: "DB", id: env.APP_D1_DATABASE_ID },
+    { type: "r2_bucket", name: "MEDIA_BUCKET", bucket_name: env.MEDIA_BUCKET_NAME },
+  ] };
+  checkWorker(previous, env, baseline, true);
+  checkWorker(integrated, env, next, false);
+  assert.throws(() => checkWorker({ ...previous, bindings: integrated.bindings }, env, baseline, true));
+  assert.throws(() => checkWorker({ ...integrated, versions: [...integrated.versions, ...previous.versions] }, env, next, false));
+  assert.throws(() => checkWorker({ ...integrated, bindings: [...integrated.bindings, ...previous.bindings] }, env, next, false));
+});
