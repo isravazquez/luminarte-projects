@@ -4,13 +4,16 @@ import { z } from "astro/zod";
 import Editor from "@components/admin/editor/Editor.astro";
 import { readEditor, type EditorData } from "@lib/admin/editor";
 import { panelHeaders, panelSession } from "@lib/auth/http";
+import { mediaOrigin } from "@lib/storage/sign";
+import type { MediaBindings } from "@lib/storage/http";
 
 const viewer = await panelSession(Astro.request);
 if (viewer instanceof Response) return viewer;
 const headers = Astro.response.headers;
 const nonce = panelHeaders(headers);
+const storage = mediaOrigin(env as MediaBindings);
 headers.set("Content-Security-Policy", headers.get("Content-Security-Policy") +
-  ` blob:; frame-src 'self'; connect-src 'self'; media-src 'self' blob:`);
+  ` blob:; frame-src 'self'; connect-src 'self'${storage ? ` ${storage}` : ""}; media-src 'self' blob:`);
 const { id } = Astro.params;
 if (!id || (id !== "new" && !z.uuid().safeParse(id).success)) return new Response(null, { status: 404, headers });
 let data: EditorData | null;

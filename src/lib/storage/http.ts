@@ -5,8 +5,10 @@ import { commit, reserve } from "./reservations";
 import { authorizeParts, cancelTransfers, receive, type Store } from "./transfers";
 import { verify } from "./verify";
 import { InvalidMedia } from "./inspect";
+import { mediaOrigin } from "./sign";
 
 export type MediaBindings = {
+  MEDIA_ACCOUNT_ID?: string;
   MEDIA_BUCKET?: R2Bucket; MEDIA_S3_ENDPOINT?: string; MEDIA_BUCKET_NAME?: string;
   MEDIA_ACCESS_ID?: string; MEDIA_ACCESS_SECRET?: string;
 };
@@ -38,6 +40,7 @@ export async function mediaCommand(db: D1Database, actor: Actor, env: MediaBindi
   const { MEDIA_BUCKET: bucket, MEDIA_S3_ENDPOINT: endpoint, MEDIA_BUCKET_NAME: name,
     MEDIA_ACCESS_ID: access, MEDIA_ACCESS_SECRET: secret } = env;
   if (!bucket || !endpoint || !name || !access || !secret) return { status: 404 };
+  if (!mediaOrigin(env)) return { status: 404 };
   const store: Store = { bucket, signing: { endpoint, bucket: name, access, secret } };
   const parsed = command.safeParse(body);
   if (!parsed.success) return { status: 400 };
