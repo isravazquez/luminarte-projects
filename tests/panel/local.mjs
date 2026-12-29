@@ -195,7 +195,7 @@ export async function serve({ mf, db, google, origin, gate, claims, staff }) {
         for (const [key, item] of tickets) if (item.until <= Date.now()) tickets.delete(key);
         for (const part of batch.parts) {
           const signed = new URL(part.url);
-          const key = signed.pathname.slice("/synthetic/".length);
+          const key = signed.pathname.slice("/luminarte-projects-media/".length);
           const total = await db.prepare("SELECT size_bytes FROM media_uploads WHERE pending_key=?").bind(key).first("size_bytes");
           const upload = signed.searchParams.get("uploadId");
           const size = upload ? Math.min(partBytes, total - (part.number - 1) * partBytes) : total;

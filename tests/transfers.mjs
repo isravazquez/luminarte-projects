@@ -9,6 +9,7 @@ import { reserve, commit } from "../src/lib/storage/reservations.ts";
 import { authorizeParts, cancelTransfers, expireTransfers, receive } from "../src/lib/storage/transfers.ts";
 import { MiB, partBytes } from "../src/lib/storage/contracts.ts";
 import { signPut } from "../src/lib/storage/sign.ts";
+import { cors } from "../validation/config.mjs";
 
 const mf = new Miniflare(convertV4MiniflareOptions({
   modules: true, script: "export default {fetch(){return new Response()}}",
@@ -83,10 +84,11 @@ const transport = createServer(async (req, res) => {
         status: res.writableFinished ? res.statusCode : 0 });
     }
   });
+  if (req.headers.origin && req.headers.origin !== origin) return res.writeHead(403).end();
   res.setHeader("Access-Control-Allow-Origin", origin ?? "null");
-  res.setHeader("Access-Control-Allow-Methods", "PUT");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type,If-None-Match");
-  res.setHeader("Access-Control-Expose-Headers", "ETag");
+  res.setHeader("Access-Control-Allow-Methods", cors.AllowedMethods.join(","));
+  res.setHeader("Access-Control-Allow-Headers", cors.AllowedHeaders.join(","));
+  res.setHeader("Access-Control-Expose-Headers", cors.ExposeHeaders.join(","));
   if (req.method === "OPTIONS") return res.writeHead(204).end();
   if (!valid(req, url)) return res.writeHead(403).end();
   if (offline) { rejected++; return res.writeHead(503).end(); }
@@ -237,6 +239,9 @@ try {
         } catch { res.writeHead(503).end(); }
       });
       origin = await listen(app);
+      const denied = await fetch(signing.endpoint, { method: "OPTIONS", headers: { Origin: "https://other.invalid" } });
+      assert.equal(denied.status, 403);
+      assert.ok(!denied.headers.has("access-control-allow-origin"));
       const page = await browser.newPage();
       console.log("Entorno", process.platform, process.arch, process.version, browser.version());
       page.on("crash", () => console.log("Chrome: renderer detenido"));

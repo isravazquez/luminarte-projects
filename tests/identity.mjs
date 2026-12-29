@@ -6,10 +6,15 @@ import { resolve } from "node:path";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { provider } from "../experiments/cloudflare-poc/validation/auth.mjs";
 import { editorTests } from "./editor-identity.mjs";
+import { mediaBucket } from "../src/lib/storage/sign.ts";
 
 // Probar el Worker de Astro compilado, sin sockets de salida ni credenciales del entorno.
 const origin = "https://projects.invalid";
+const account = "a".repeat(32);
+const endpoint = `https://${account}.r2.cloudflarestorage.com`;
 const interactive = process.argv.includes("--panel");
+const transitioning = process.argv.includes("--transition");
+assert.ok(!(interactive && transitioning));
 const panel = interactive ? await import("./panel/local.mjs") : null;
 const google = provider(origin);
 const secret = () => randomBytes(32).toString("hex");
@@ -94,6 +99,21 @@ async function exercise(mf, db) {
   await check(403, ...await begin());
   assert.equal(await count("user"), 0);
   const id = randomUUID();
+  if (transitioning) {
+    const { transition } = await import("./transition.mjs");
+    await transition(db, id);
+    const restored = await login({});
+    assert.ok((await (await check(200, session, restored)).json()).id === id);
+    assert.equal(await count("user"), 1);
+    assert.equal(await count("account"), 1);
+    // Sin cuenta R2 declarada: ni excepción CSP ni reservas, incluso con sesión válida.
+    const editor = await check(200, `${listing}/new`, restored);
+    assert.ok(editor.headers.get("content-security-policy").includes("connect-src 'self';"));
+    await command("/api/media/uploads", 404, restored, {}, { "x-editor-user": id });
+    assert.equal(await count("media_uploads"), 0);
+    console.log("OK · transición, rollback, repetición y login OIDC con la misma identidad");
+    return;
+  }
   // Único bootstrap: preparación directa en esta base efímera, sin ruta de alta.
   await run(`INSERT INTO user(id,name,email,role,status) VALUES (?,'Test','synthetic.admin@gmail.com','admin','pending')`, id);
   const [path, state] = await begin();
@@ -110,6 +130,9 @@ async function exercise(mf, db) {
   assert.equal(await count("session"), 0);
   const args = await begin();
   const admin = signed(await check(303, ...args));
+  const csp = (await check(200, `${listing}/new`, admin)).headers.get("content-security-policy");
+  assert.ok(csp.includes(`connect-src 'self' ${endpoint};`));
+  assert.ok(!(await check(200, listing, admin)).headers.get("content-security-policy").includes(endpoint));
   await check(403, ...args);
   assert.deepEqual(await (await check(200, session, admin)).json(), { id, role: "admin" });
   await check(403, ...await begin({ sub: "99999" }));
@@ -137,7 +160,7 @@ async function exercise(mf, db) {
   await upload(409, { ...sign, id: randomUUID() });
   const signedParts = await (await upload(200, sign)).json();
   assert.equal(signedParts.parts.length, 4);
-  assert.ok(signedParts.parts.every(part => new URL(part.url).pathname.startsWith("/synthetic/pending/")));
+  assert.ok(signedParts.parts.every(part => part.url.startsWith(`${endpoint}/${mediaBucket}/pending/`)));
   await upload(400, { action: "prepared", id: reservation.id });
   await upload(200, { action: "cancel", operation });
   await upload(409, sign);
@@ -446,6 +469,17 @@ async function exercise(mf, db) {
 }
 
 try {
+  if (transitioning) {
+    const { requireEmpty } = await import("../validation/identity.mjs");
+    const { getPlatformProxy } = await import("wrangler");
+    const proxy = await getPlatformProxy({ configPath: "./wrangler.jsonc", remoteBindings: false,
+      envFiles: [], persist: { path: resolve(root, "v3") } });
+    try {
+      await requireEmpty(proxy.env.DB);
+    } finally {
+      await proxy.dispose();
+    }
+  }
   execFileSync(resolve("node_modules/.bin/wrangler"),
     ["d1", "migrations", "apply", "DB", "--local", "--config", "wrangler.jsonc", "--persist-to", root],
     { env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" } });
@@ -459,7 +493,7 @@ try {
     d1Databases: { DB: config.d1_databases.find(b => b.binding === "DB").database_id },
     r2Buckets: { MEDIA_BUCKET: "synthetic" },
     bindings: { ...google.bindings, AUTH_ORIGIN: origin, AUTH_GATE: gate, BETTER_AUTH_SECRET: secret(),
-      MEDIA_S3_ENDPOINT: "http://127.0.0.1:1", MEDIA_BUCKET_NAME: "synthetic",
+      MEDIA_ACCOUNT_ID: transitioning ? "" : account, MEDIA_S3_ENDPOINT: endpoint, MEDIA_BUCKET_NAME: mediaBucket,
       MEDIA_ACCESS_ID: secret(), MEDIA_ACCESS_SECRET: secret(),
       MEDIA_ORIGIN: panel?.local ?? "https://media.example.invalid" },
     outboundService: request => google.respond(request),
