@@ -3,7 +3,7 @@ import { check, foreignKey, index, integer, primaryKey, sqliteTable, text, uniqu
 import { user } from "./auth.ts";
 import { projects, revisions } from "./projects.ts";
 
-const kinds = ["model", "image", "video"] as const;
+export const kinds = ["model", "image", "video", "usdz"] as const;
 
 export const assets = sqliteTable("assets", {
   id: text("id").primaryKey(),
@@ -25,6 +25,7 @@ export const assets = sqliteTable("assets", {
   index("assets_recent").on(t.projectId, t.createdAt, t.id),
   check("asset_format", sql`typeof(${t.sizeBytes}) = 'integer' and ${t.sizeBytes} > 0 and (
     (${t.kind} = 'model' and ${t.mimeType} = 'model/gltf-binary' and ${t.sizeBytes} <= 100*1048576)
+    or (${t.kind} = 'usdz' and ${t.mimeType} = 'model/vnd.usdz+zip' and ${t.sizeBytes} <= 100*1048576)
     or (${t.kind} = 'image' and ${t.mimeType} in ('image/jpeg','image/png','image/webp') and ${t.sizeBytes} <= 12*1048576)
     or (${t.kind} = 'video' and ${t.mimeType} = 'video/mp4' and ${t.sizeBytes} <= 220*1048576))`),
   check("asset_status", sql`${t.status} in ('pending','ready','failed')
@@ -40,6 +41,7 @@ export const revisionAssets = sqliteTable("revision_assets", {
   kind: text("kind", { enum: kinds }).notNull(),
   position: integer("position").notNull(),
   altText: text("alt_text"),
+  modelAssetId: text("model_asset_id"),
 }, t => [
   primaryKey({ columns: [t.revisionId, t.assetId] }),
   foreignKey({ columns: [t.revisionId, t.projectId], foreignColumns: [revisions.id, revisions.projectId] }),
@@ -49,6 +51,9 @@ export const revisionAssets = sqliteTable("revision_assets", {
   }),
   uniqueIndex("revision_order").on(t.revisionId, t.kind, t.position),
   index("asset_references").on(t.assetId, t.revisionId),
+  foreignKey({ columns: [t.revisionId, t.modelAssetId], foreignColumns: [t.revisionId, t.assetId] }),
+  check("media_pair", sql`(${t.kind} = 'usdz') = (${t.modelAssetId} is not null)
+    and (${t.modelAssetId} is null or ${t.modelAssetId} <> ${t.assetId})`),
   check("media_position", sql`typeof(${t.position}) = 'integer' and ${t.position} >= 0
-    and (${t.kind} <> 'model' or ${t.position} = 0)`),
+    and (${t.kind} not in ('model','usdz') or ${t.position} = 0)`),
 ]);

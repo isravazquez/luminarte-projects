@@ -3,7 +3,8 @@ import type { revisionAssets } from "./schema/assets.ts";
 import { requireAccess, type Actor } from "./access.ts";
 import { plainText, projectSlug, type Description, type Version } from "../admin/document.ts";
 
-type Media = Pick<typeof revisionAssets.$inferSelect, "assetId" | "kind" | "position" | "altText">;
+type Media = Pick<typeof revisionAssets.$inferSelect, "assetId" | "kind" | "position" | "altText"> &
+  { modelAssetId?: string | null; keepWithNewModel?: boolean };
 type Draft = { revisionId: string; editVersion: number };
 type Write = {
   action: "write"; base: Version | null; name: string; richText: { version: 1; lines: Description };
@@ -49,13 +50,14 @@ function failure(error: unknown) {
   if (/permanent slug/.test(text)) return new EditorialError("permanent", error);
   if (/projects\.slug|slug_format/.test(text)) return new EditorialError("slug", error);
   if (/revision_publication/.test(text)) return new EditorialError("name", error);
-  if (/missing public key|ready asset|revision_assets|media_position|invalid revision options/.test(text)) {
+  if (/missing public key|ready asset|revision_assets|media_position|media_pair|invalid USDZ|invalid revision options/.test(text)) {
     return new EditorialError("media", error);
   }
   return new EditorialError("unknown", error);
 }
 
-export async function editProject(db: D1Database, actor: Actor, input: EditorialCommand) {
+export async function editProject(db: D1Database, actor: Actor, input: EditorialCommand,
+  prepared?: { operation: string; intent: string; copyFrom?: string }) {
   const write = input.action === "write" ? input : null;
   const autoSlug = write && projectSlug(write.name, write.projectId);
   // Un solo lote: alta, primer borrador de una publicación o edición optimista.
@@ -89,9 +91,10 @@ export async function editProject(db: D1Database, actor: Actor, input: Editorial
       WHERE p.id=? AND p.archived_at IS NULL AND r.state='historical'
         AND NOT EXISTS (SELECT 1 FROM project_revisions WHERE project_id=p.id AND state='draft')`,
       id, actorId, actorId, projectId, projectId);
-    add(`INSERT INTO revision_assets(revision_id,project_id,asset_id,kind,position,alt_text)
-      SELECT ?,project_id,asset_id,kind,position,alt_text FROM revision_assets
-      WHERE revision_id=(${source}) AND EXISTS (SELECT 1 FROM project_revisions WHERE id=?)`,
+    add(`INSERT INTO revision_assets(revision_id,project_id,asset_id,kind,position,alt_text,model_asset_id)
+      SELECT ?,project_id,asset_id,kind,position,alt_text,model_asset_id FROM revision_assets
+      WHERE revision_id=(${source}) AND EXISTS (SELECT 1 FROM project_revisions WHERE id=?)
+      ORDER BY kind='usdz'`,
       id, projectId, id);
     add(`INSERT INTO revision_options(revision_id,rich_text,cover_id,bloom)
       SELECT ?,rich_text,cover_id,bloom FROM revision_options
@@ -103,8 +106,8 @@ export async function editProject(db: D1Database, actor: Actor, input: Editorial
       LEFT JOIN project_revisions d ON d.project_id=p.id AND d.state='draft'
       WHERE p.id=? AND p.archived_at IS NULL AND (d.id IS NULL OR (d.id=? AND (
         d.name<>r.name OR d.description<>r.description OR EXISTS (
-          SELECT asset_id,kind,position,alt_text FROM revision_assets WHERE revision_id=r.id
-          EXCEPT SELECT asset_id,kind,position,alt_text FROM revision_assets WHERE revision_id=d.id
+          SELECT asset_id,kind,position,alt_text,model_asset_id FROM revision_assets WHERE revision_id=r.id
+          EXCEPT SELECT asset_id,kind,position,alt_text,model_asset_id FROM revision_assets WHERE revision_id=d.id
         ) OR EXISTS (
           SELECT rich_text,cover_id,bloom FROM revision_options WHERE revision_id=r.id
           EXCEPT SELECT rich_text,cover_id,bloom FROM revision_options WHERE revision_id=d.id
@@ -114,6 +117,15 @@ export async function editProject(db: D1Database, actor: Actor, input: Editorial
   }
   const admin = ["restore", "archive", "unarchive", "unpublish"].includes(action);
   batch.push(requireAccess(db, actor, admin));
+  if (prepared) {
+    if (!write || !write.media.length) throw new EditorialError("media", null);
+    add(`INSERT INTO editorial_guard SELECT 'conflict' WHERE (
+      SELECT count(*) FROM media_uploads WHERE operation_id=? AND user_id=? AND project_id=?
+        AND intent=? AND status='prepared' AND expires_at>unixepoch()
+    )<>?`, prepared.operation, actorId, projectId, prepared.intent, write.media.length);
+    if (prepared.copyFrom) add(`INSERT INTO editorial_guard SELECT 'conflict' WHERE NOT EXISTS
+      (SELECT 1 FROM projects WHERE id=? AND archived_at IS NULL)`, prepared.copyFrom);
+  }
 
   if (action === "create") {
     add(`INSERT INTO editorial_guard SELECT 'conflict' WHERE EXISTS (SELECT 1 FROM projects WHERE id=?)`, projectId);
@@ -159,10 +171,10 @@ export async function editProject(db: D1Database, actor: Actor, input: Editorial
         AND ((? IS NULL AND r.state='published') OR r.id=?)
       WHERE p.id=?`, id, actorId, actorId, source, source, projectId);
     if (!write) {
-      add(`INSERT INTO revision_assets(revision_id,project_id,asset_id,kind,position,alt_text)
-      SELECT ?,r.project_id,a.asset_id,a.kind,a.position,a.alt_text
+      add(`INSERT INTO revision_assets(revision_id,project_id,asset_id,kind,position,alt_text,model_asset_id)
+      SELECT ?,r.project_id,a.asset_id,a.kind,a.position,a.alt_text,a.model_asset_id
       FROM project_revisions r JOIN revision_assets a ON a.revision_id=r.id
-      WHERE r.project_id=? AND ((? IS NULL AND r.state='published') OR r.id=?)`,
+      WHERE r.project_id=? AND ((? IS NULL AND r.state='published') OR r.id=?) ORDER BY a.kind='usdz'`,
       id, projectId, source, source);
       add(`INSERT INTO revision_options(revision_id,rich_text,cover_id,bloom)
         SELECT ?,o.rich_text,o.cover_id,o.bloom FROM revision_options o
@@ -213,6 +225,13 @@ export async function editProject(db: D1Database, actor: Actor, input: Editorial
     if (!content || !Array.isArray(content.media)) throw new EditorialError("media", null);
     let media = content.media;
     let cover = write?.coverId ?? null;
+    if (prepared) {
+      add(`INSERT INTO assets(id,project_id,kind,storage_key,public_key,original_name,
+        mime_type,size_bytes,sha256,status,uploaded_by)
+        SELECT asset_id,project_id,kind,final_key,substr(final_key,length(project_id)+11),original_name,
+          mime_type,size_bytes,sha256,'ready',user_id FROM media_uploads
+        WHERE operation_id=? AND method<>'reuse'`, prepared.operation);
+    }
     if (write?.copyFrom) {
       if (write.base || write.copyFrom === projectId) throw new EditorialError("conflict", null);
       add(`INSERT INTO editorial_guard SELECT 'conflict' WHERE NOT EXISTS
@@ -231,17 +250,42 @@ export async function editProject(db: D1Database, actor: Actor, input: Editorial
             AND (a.public_key LIKE 'examples/%' OR a.public_key LIKE 'copies/%')`,
           projectId, projectId, projectId, actorId, JSON.stringify(copies), write.copyFrom);
         if (cover) cover = copies.find(item => item.assetId === cover)?.dest ?? cover;
-        media = copies.map(({ dest, ...item }) => ({ ...item, assetId: dest }));
+        media = copies.map(({ dest, ...item }) => ({ ...item, assetId: dest,
+          modelAssetId: copies.find(file => file.assetId === item.modelAssetId)?.dest ?? null }));
       }
     }
     const description = content.action === "write" ? plainText(content.richText.lines) : content.description;
     add(`UPDATE project_revisions SET name=?,description=?,edit_version=edit_version+1,
       updated_by=?,updated_at=unixepoch() WHERE id=? AND state='draft'`, content.name, description, actorId, target);
+    // Comparar antes de sustituir: solo se conserva un exceso heredado sin cambios.
+    const manifest = JSON.stringify(media);
+    const apple = media.find(file => file.kind === "usdz");
+    if (apple && !apple.keepWithNewModel && !write?.copyFrom) {
+      add(`INSERT INTO editorial_guard SELECT 'conflict' FROM revision_assets
+        WHERE revision_id=coalesce(?,(SELECT id FROM project_revisions WHERE project_id=? AND state='published'))
+          AND asset_id=? AND model_asset_id IS NOT ?`,
+        action === "draft" ? null : target, projectId, apple.assetId, apple.modelAssetId ?? null);
+    }
+    if (media.length) {
+      add(`INSERT INTO editorial_guard
+        WITH requested AS (
+          SELECT value->>'$.assetId' id,value->>'$.position' pos FROM json_each(?)
+        ), previous AS (
+          SELECT asset_id,position FROM revision_assets WHERE revision_id=coalesce(?,
+            (SELECT id FROM project_revisions WHERE project_id=? AND state='published'))
+        )
+        SELECT 'conflict' WHERE EXISTS (
+          SELECT count(*) FROM requested j JOIN assets a ON a.id=j.id
+          HAVING sum(a.kind='image')>20 OR sum(a.kind='video')>3 OR sum(a.size_bytes)>524288000
+        ) AND (EXISTS (SELECT * FROM requested EXCEPT SELECT * FROM previous)
+          OR EXISTS (SELECT * FROM previous EXCEPT SELECT * FROM requested))`,
+        manifest, action === "draft" ? null : target, projectId);
+    }
     add("DELETE FROM revision_options WHERE revision_id=?", target);
     add("DELETE FROM revision_assets WHERE revision_id=?", target);
-    add(`INSERT INTO revision_assets(revision_id,project_id,asset_id,kind,position,alt_text)
-      SELECT ?,?,value->>'$.assetId',value->>'$.kind',value->>'$.position',value->>'$.altText'
-      FROM json_each(?)`, target, projectId, JSON.stringify(media));
+    add(`INSERT INTO revision_assets(revision_id,project_id,asset_id,kind,position,alt_text,model_asset_id)
+      SELECT ?,?,value->>'$.assetId',value->>'$.kind',value->>'$.position',value->>'$.altText',value->>'$.modelAssetId'
+      FROM json_each(?) ORDER BY (value->>'$.kind')='usdz'`, target, projectId, manifest);
     if (write) {
       add("INSERT INTO revision_options(revision_id,rich_text,cover_id,bloom) VALUES (?,?,?,?)",
         target, JSON.stringify(write.richText), cover, write.bloom);
@@ -251,6 +295,13 @@ export async function editProject(db: D1Database, actor: Actor, input: Editorial
         OR (SELECT count(*) FROM revision_assets WHERE revision_id=?)<>?`,
         target, (write.base?.draft?.editVersion ?? 0) + 1, write.name, description, target, media.length);
     }
+  }
+  if (prepared) {
+    add(`UPDATE media_uploads SET status='committed',version=version+1,updated_at=unixepoch(),
+      result=(SELECT json_object('lockVersion',p.lock_version,'revisionId',r.id,'editVersion',r.edit_version)
+        FROM projects p JOIN project_revisions r ON r.project_id=p.id AND r.state='draft' WHERE p.id=?)
+      WHERE operation_id=?`, projectId, prepared.operation);
+    add(`INSERT INTO editorial_guard SELECT 'conflict' WHERE changes()<>?`, write!.media.length);
   }
   add(`SELECT p.lock_version AS lockVersion,r.id AS revisionId,r.edit_version AS editVersion
     FROM projects p LEFT JOIN project_revisions r ON r.project_id=p.id AND r.state='draft' WHERE p.id=?`, projectId);

@@ -36,6 +36,13 @@
       "when": 1798351305986,
       "tag": "0004_revision_options",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798479705845,
+      "tag": "0005_media_uploads",
+      "breakpoints": true
     }
   ]
 }

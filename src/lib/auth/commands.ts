@@ -11,7 +11,8 @@ const revision = { ...project, revisionId: id };
 const draft = { ...revision, editVersion: version };
 const slug = z.string().min(3).max(120).regex(/^[a-z0-9][a-z0-9-]*[a-z0-9]$/);
 const media = z.array(z.strictObject({
-  assetId: id, kind: z.enum(["model", "image", "video"]), position: version, altText: z.string().nullable(),
+  assetId: id, kind: z.enum(["model", "image", "video", "usdz"]), position: version, altText: z.string().nullable(),
+  modelAssetId: id.nullable().optional(), keepWithNewModel: z.boolean().optional(),
 }));
 
 // No aceptar autoría, identificadores de sesión o permisos enviados por el navegador.
