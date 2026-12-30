@@ -78,6 +78,9 @@ P95/P99 ni el comportamiento con carga, propuestas complejas o dispositivos real
 
 ## Roadmap recuperado
 
+Referencia histórica. Para la arquitectura, recuperación y secuencia vigentes
+consultar el [plan actualizado](IMPLEMENTATION_PLAN.md) y [7H.4 · D1 única](PHASE_7H_4.md).
+
 | Entrega | Avance y siguiente resultado comprobable |
 |---|---|
 | E1 · 0–1 | Línea base, PoC Astro/Workers, D1/Drizzle, escala local, multimedia emulada, visor y OAuth validados en el alcance probado. Pendientes: R2 real, AR física, carga representativa y recuperación completa. |

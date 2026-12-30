@@ -1,55 +1,72 @@
 # Luminarte Projects — Plan de implementación aprobado
 
-**29/12/2026 · 7H.** [Inventario 7H.2 aprobado](PHASE_7H_2.md) y
-[preparación local 7H.3](PHASE_7H_3.md). La D1 experimental queda como origen
-y recuperación; la nueva D1 se preparará desde vacío sólo con autorización de 7H.4.
-R2 ya está contratado; un bucket Standard privado de ubicación automática en
-7H.5, independiente de SaveTheDate. El procedimiento histórico de la PoC no
-sirve para publicar la aplicación integrada. Sin cron ni cambio de plan.
+**Principio permanente: simplicidad arquitectónica.** Exigir una necesidad
+operativa demostrada antes de añadir infraestructura o mecanismos de gestión.
+Preferir los componentes existentes y la recuperación más sencilla verificable.
 
-Decisión: modernizar `luminarte-projects` sobre su interfaz pública actual. El primer
-entregable valida la arquitectura antes de construir la administración definitiva.
+**30/12/2026 · [7H.4, actualización de la única D1](PHASE_7H_4.md).** Prevalece sobre
+las propuestas históricas incompatibles. Astro 7 en un Worker Free, una D1 Free
+con Drizzle, un bucket R2 Standard privado y Google OAuth mediante Better Auth
+Minimal. Conservar el administrador vinculado y comenzar con cero proyectos.
+Recuperación mediante Time Travel. [Inventario](PHASE_7H_2.md)
+y [preparación local](PHASE_7H_3.md).
+
+| Fase | Resultado exigido |
+| --- | --- |
+| 7H · Puesta en servicio | [R2 privado](PHASE_7H_5.md), [lote D1](PHASE_7H_4.md) con bookmark y [una publicación integrada](CI_CD.md). Validar Google, panel, carga, enlace y consumo Free en `workers.dev`. |
+| 7I–9 · Uso real | Tras revisión de seguridad, crear, editar y publicar con originales autorizados; comprobar privacidad, histórico, móvil y AR. |
+| 10–12 · Producción | Confirmar capacidad, seguridad y recuperación antes de decidir el cambio de tráfico. Mantener la producción actual hasta autorización. |
+
+Decisión: modernizar `luminarte-projects` sobre su interfaz pública actual.
 La [línea base](BASELINE.md) documenta el punto de partida. Aprobar el plan no equivale
 a haber superado las pruebas ni autoriza por sí solo recursos remotos.
 
-## Decisiones de entrega · cierre de 1F.4E-B
+## Decisiones de entrega
 
 [Resultados, riesgo aceptado y criterios de revisión de Workers Free](DECISION_1F_4E.md).
-Autenticación validada funcionalmente en la PoC. Se mantiene Free durante el
-desarrollo experimental; su viabilidad definitiva sigue pendiente. Optimización
-de autenticación suspendida. Próxima entrega propuesta: E2, fases 2 y 3.
+Autenticación validada en la PoC. La capacidad de Free debe medirse con la aplicación integrada.
 
 - El repositorio GitHub existente `isravazquez/luminarte-projects` es la fuente de
   verdad. GitHub Actions ejecutará CI y los despliegues de Cloudflare con el
   Wrangler fijado en el lockfile. No habilitar Workers Builds en paralelo.
-- Empezar con **Workers Free y D1**, Worker `luminarte-projects` y base
+- **Workers Free y D1**, Worker `luminarte-projects` y base definitiva
   `luminarte-projects-db`. `workers.dev` será una URL temporal de validación;
-  no habrá infraestructura permanente de staging. Esto sustituye los nombres
+  sin staging. Esto sustituye los nombres
   y la topología propuestos en [1F.1](PHASE_1F_PREPARATION.md).
 - Solo se habilita `workflow_dispatch` desde `refactor/cloudflare` tras CI
   satisfactoria. No hay despliegue Cloudflare desde `main`, PR o push. Véase
-  [CI/CD](CI_CD.md) para el requisito de registro en la rama predeterminada,
-  protección del entorno, migraciones y recuperación.
+  [CI/CD](CI_CD.md) para el entorno, la publicación y la recuperación.
 - Cloudflare ya gestiona DNS de `luminarte.mx`. `projects.luminarte.mx` sigue
   apuntando a Vercel, que continúa en servicio hasta aprobar la migración.
   No añadir rutas ni dominios al Worker durante la validación. El cambio de
   tráfico y la retirada de `workers.dev` requieren una decisión posterior.
-- R2 remoto y el panel siguen pendientes. Se probó Better Auth Minimal con un
-  administrador Google preautorizado y sin registro público. Los ejemplos 3D públicos
-  iniciales usan Static Assets. No introducir clientes ni históricos en esta
-  validación. Antes de producción retirar ejemplos, revisar la base y autorizar
-  explícitamente los siguientes cambios de esquema.
+- Conservar la cuenta Google vinculada, sin registro público. Los ejemplos de
+  la PoC quedan como fixtures locales. No introducir clientes en esta validación.
+
+## Política permanente de recuperación
+
+- Código consolidado: Git y GitHub. Antes de una tarea con riesgo para trabajo
+  pendiente, guardar y verificar sólo las diferencias y archivos únicos afectados.
+- Conservar como máximo dos respaldos completos recientes más hitos justificados.
+  Antes de retirar otro, verificar que el contenido único tiene recuperación
+  comprobada y que ningún proceso lo usa. No eliminar archivos protegidos.
+- Excluir `node_modules`, `dist`, `.astro` y cachés. Reutilizar instalaciones
+  vigentes o reconstruir desde el lockfile. Cerrar y retirar laboratorios al
+  concluir las pruebas, tras conservar las evidencias necesarias.
+- Conservar una referencia autorizada de los originales. Para datos operativos,
+  usar Cloudflare: Time Travel en D1 y referencias con cuarentena en R2.
+  Un bookmark no prolonga la retención ni recupera objetos.
 
 ## Alcance
 
-- Empezar sin importar proyectos anteriores. Previsión: 40 al mes, 480 al año,
+- Sin importar históricos de Strapi. Previsión: 40 al mes, 480 al año,
   4 800 en diez años. Conservar indefinidamente las propuestas y sus URLs activas.
 - Cuentas individuales preautorizadas en D1. Solo Google OAuth/OIDC, sin contraseña
   ni registro público. [Validación local 1F.4B](PHASE_1F_4B.md). Publicar y editar son operaciones distintas.
 - Astro estable, TypeScript estricto y panel propio. Conservar `/preview/{slug}`,
   marca, galería, modelo, Bloom, AR, WhatsApp, metadatos y eventos de analítica.
 - Workers Free y Static Assets, D1, Drizzle ORM, Drizzle Kit, Wrangler, Better Auth,
-  R2 y respaldos externos en Synology. Objetivo: cero suscripciones fijas iniciales,
+  R2 y recuperación en Cloudflare. Objetivo: cero suscripciones fijas iniciales,
   no una garantía de coste cero por consumo.
 - Retirar Strapi, VPS y adaptador Vercel en las fases correspondientes. No incorporar
   Supabase, Cloudflare Access ni otro framework de UI.
@@ -70,12 +87,11 @@ de autenticación suspendida. Próxima entrega propuesta: E2, fases 2 y 3.
 | E4 | 8. Publicación | Probar publicar, modificar, descartar, despublicar, archivar y restaurar sin perder la versión vigente ante un fallo. | 2–3 |
 | E5 | 9. Página pública | Comparar con la línea base, incluyendo dispositivos reales, enlaces, acciones comerciales y previsualización social. | 1.5–2.5 |
 | E5 | 10. Rendimiento y seguridad | Repetir presupuestos de CPU, revisar caché, permisos, secretos, validación y rutas sin autenticación. | 1.5–3 |
-| E6 | 11. Respaldos | Automatizar extracción desde el NAS y demostrar una restauración aislada de datos, medios y acceso administrativo. | 1.5–3 |
+| E6 | 11. Recuperación | Validar recuperación en Cloudflare y documentar límites para datos, medios y acceso administrativo. | Por revisar |
 | E6 | 12. Lanzamiento | Revisar dominio, reversión, métricas y recorrido integral con tres usuarios. Publicar solo tras autorización. | 1–2 |
 
-Las fases 4 y 5 pueden avanzar tras la 3. La 6 requiere ambas. La 11 puede avanzar
-tras la 8. El lanzamiento exige cerrar 7J, 10 y 11. Estimación global inicial: unas
-22–38 jornadas-persona, a revisar con E1.
+Las fases 0–6 están cerradas. La ejecución pendiente se agrupa en los tres bloques
+del inicio. El lanzamiento exige cerrar 7J, 10 y 11.
 
 ### 7J · Compatibilidad multimedia antes de producción
 
@@ -218,11 +234,11 @@ revisiones y objetos pertenecen al proyecto. Detectar escrituras concurrentes co
   cliente Supabase, arrays JSONB ni subida binaria por servidor. Generar slug normalizado,
   resolver colisiones y bloquear regeneración tras publicar. Autoría desde la sesión.
 - **Medios:** `projects/{project-id}/{models|images|videos}/{asset-id}.{ext}`.
-  Resolver URLs al presentar. Evaluar buckets privado y público con copia interna y
-  retirada controlada. Límites provisionales: JPG/PNG/WebP 12 MiB, GLB 100 MiB,
+  Resolver URLs al presentar. Un bucket privado, autorización D1 por solicitud
+  y entrega por el Worker con `no-store`. Límites: JPG/PNG/WebP 12 MiB, GLB 100 MiB,
   MP4 220 MiB. Validar contenido con lecturas acotadas según formato. Estados
   `pending`, `ready`, `failed`. Un GLB opcional y galerías ordenadas; primera foto
-  como portada. Conservar originales, no almacenar USDZ adicional inicialmente.
+  como portada. Conservar originales; USDZ opcional de hasta 100 MiB.
 - **Publicación:** crear borrador, reutilizar referencias de la revisión vigente,
   preparar y verificar objetos antes del cambio atómico en D1. Registrar evento e
   invalidar caché. Reintentos idempotentes y conciliación: R2 y D1 no comparten
@@ -242,21 +258,13 @@ revisiones y objetos pertenecen al proyecto. Detectar escrituras concurrentes co
   Pruebas unitarias de slugs, roles, formatos, URLs y portada; integración para
   migraciones, sesiones y fallos parciales; recorrido completo desde alta hasta
   republicación y despublicación.
-- **Cloudflare:** confirmar Free, registrar `workers.dev` y preparar D1 `DB`.
-  GitHub Actions hará el despliegue manual con permisos mínimos. Solo después
-  de aprobar R2, activar su suscripción, asignar los bindings de medios privados
-  y publicados y configurar HTTPS, CORS, caché, observabilidad y alertas.
-  Configurar `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, `R2_ACCOUNT_ID`,
-  `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `MEDIA_BASE_URL`, `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`. Secretos
+- **Cloudflare:** confirmar Free y verificar `DB` y `MEDIA_BUCKET` conforme a
+  [CI/CD](CI_CD.md). Publicación manual con autorización y permisos mínimos. Secretos
   solo en servidor. Conservar IDs públicos opcionales de GA4 y Clarity únicamente
   para la experiencia pública. Validar red real y AR física antes del lanzamiento.
-- **Synology:** confirmar modelo y DSM. El NAS inicia conexiones salientes con permisos
-  mínimos. Copia incremental R2 cada 6–24 h, exportación SQL diaria fuera de hora
-  punta (D1 bloquea consultas durante la exportación), segunda pasada de objetos,
-  verificación de referencias y alertas. Proteger copias con cifrado, retención y
-  snapshots; conservar secretos por separado. Referencia: 30 diarias, 12 semanales,
-  12 mensuales. Restauración trimestral aislada: abrir propuesta, medios y acceso
-  administrativo, revocar sesiones cuando proceda. El NAS no sirve producción.
+- **Recuperación:** Time Travel de D1 no recupera binarios R2 eliminados.
+  Mantener cuarentena mínima de siete días y conciliación en simulación por defecto.
+  Revisar recuperación y seguridad antes de cargas reales y de producción.
 - **Salida final:** demostrar login → crear → subir → previsualizar → publicar →
   compartir → revisar en móvil y AR → solicitar ajustes → editar sin afectar la
   versión vigente → republicar → recuperar desde respaldo. Revisar costes, reversión

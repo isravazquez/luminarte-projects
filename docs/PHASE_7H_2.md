@@ -1,7 +1,7 @@
 # 7H.2 · Inventario aprobado, 29 de diciembre de 2026
 
 Referencia de código `5fba061`. Inventario de sólo lectura; no acredita el estado
-en una fecha posterior. Las 24 decisiones de 7H.1 siguen vigentes.
+en una fecha posterior. Para la transición prevalece la [actualización de D1](PHASE_7H_4.md).
 
 ## Evidencia automatizada
 
@@ -23,7 +23,7 @@ en una fecha posterior. Las 24 decisiones de 7H.1 siguen vigentes.
 | Recurso | Estado |
 | --- | --- |
 | Workers | Free. Tres invocaciones, tres HTTP 200, 0 % errores. CPU mostrada 17 ms y Wall Time 407 ms. Intervalo y estadístico desconocidos: no inferir promedio, p95 ni viabilidad. |
-| D1 | Cinco bases, 741,38 kB en conjunto. Existe `luminarte-projects-db`, no `luminarte-projects-app-db`. Cuatro bases ajenas excluidas. |
+| D1 | Cinco bases, 741,38 kB en conjunto. Existe `luminarte-projects-db`. Cuatro bases ajenas excluidas. |
 | Esquema experimental | `0000_baseline.sql`, `0001_auth.sql`, `0003_google.sql`; `quick_check` ok, `foreign_key_check` vacío. Dos proyectos, dos revisiones, tres asociaciones multimedia. |
 | Identidad | Un usuario, una cuenta, cero sesiones. Administrador activo verificado y vinculado a Google, sin contraseña ni tokens OAuth persistidos. |
 | Recuperación | Time Travel 7 días; bookmark privado conservado, sin ampliación de retención. Respaldo SQL adicional y prueba de restauración pendientes. |

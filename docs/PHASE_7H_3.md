@@ -3,6 +3,9 @@
 29/12/2026 · Base `5fba061` · [Inventario aprobado](PHASE_7H_2.md) ·
 [CI/CD](CI_CD.md). Sin ejecutar 7H.4. Las pruebas usan datos sintéticos.
 
+**Actualización 30/12/2026.** El ensayo original de copia en `a07f977` queda
+como antecedente. Ahora rige [7H.4, actualización en la misma D1](PHASE_7H_4.md).
+
 ## Cambios y límites
 
 - **A. Recuperación.** Bundle Git completo verificado y clonado, copia de los
@@ -16,7 +19,7 @@
   Static Assets y `nodejs_compat`. Sólo `DB` de aplicación y `MEDIA_BUCKET`;
   sin rutas, cron, preview adicional ni recursos implícitos. Observabilidad desactivada
   con redacción de query. Se conserva `wrangler.jsonc` local. El inventario simulado
-  valida cuenta, nombre e ID de ambas D1; en remoto debe proceder del proveedor.
+   valida cuenta, nombre e ID de la única D1; en remoto debe proceder del proveedor.
   `AUTH_ORIGIN` se deriva del Worker aprobado. El mapeo en memoria de
   `VALIDATION_GATE` y `VALIDATION_AUTH_SECRET` a `AUTH_GATE` y `BETTER_AUTH_SECRET`
   no cambia la puerta temporal. Google y los secretos S3 conservan sus nombres.
@@ -29,17 +32,10 @@
   Política `cors` ensayada: origen exacto del Worker, PUT, Content-Type,
   If-None-Match, ETag expuesto, 600 s. No aplicada. Standard privado, ubicación
   automática, sin `r2.dev` ni dominio público. No acceder a SaveTheDate.
-- **E–F. Identidad.** `validation/identity.mjs` es un ensayo, sin CLI remota.
-  Origen SQLite en memoria con el historial experimental (sin `mock_mail`,
-  como el preparador histórico); destino D1 local migrado por Wrangler desde
-  vacío. Se reutiliza el verificador de esquema de la PoC. Sólo se leen los campos
-  de identidad necesarios; no se copian sesiones, tokens ni proyectos.
-  Un lote D1 protege las dos inserciones, comprueba identidad activa y aborta
-  si aparece un escritor concurrente. La repetición exacta no duplica; un conflicto
-  detiene el ensayo. No existe transacción distribuida entre bases.
-- **G. Entrega.** CI sin secretos y control manual limitado al preflight local.
-  La matriz completa es obligatoria para el dispatch; no se puede publicar desde
-  esta versión. Los permisos y la protección reales del repositorio no cambian.
+- **E–F. Identidad.** `validation/upgrade.mjs` ensaya el cambio de esquema en
+  la D1 local conservando el administrador activo y su vínculo Google.
+- **G. Entrega.** En 7H.3 el control manual estaba limitado al preflight local.
+  Ahora rige el [workflow integrado](CI_CD.md), con CI sin secretos.
 
 ## H. Validación reproducible
 
@@ -55,11 +51,9 @@ La primera prueba copia `dist` a un directorio desechable, sustituye sólo su
 configuración con valores sintéticos y ejecuta el empaquetado Wrangler `--dry-run`.
 Comprueba marcadores de secretos y simuladores, destinos incorrectos o ambiguos,
 política R2, intención de ejecución y pares versión/bindings de recuperación.
-La segunda prueba fuerza un fallo entre inserciones, confirma cero usuarios,
-reintenta, compara el vínculo, comprueba la protección del último administrador
-y autentica el mismo UUID por OIDC simulado. Incluye origen vacío, inactivo,
-sin verificar, sin cuenta, con `sub` vacío o duplicado, dos administradores,
-credenciales inesperadas, esquema mixto, historial incorrecto y conflictos de ID.
+La segunda prueba la actualización desde la PoC, reversión del lote, conservación
+de identidad, cero proyectos y medios, rechazo de otro `sub`, segundo acceso y protección del
+último administrador. La tabla siguiente refleja el ensayo original.
 
 | Validación local | Resultado |
 | --- | --- |
@@ -79,31 +73,6 @@ Los resultados locales no miden CPU facturada, memoria del isolate ni cuotas
 de la cuenta. Pendientes OAuth, CORS, SigV4, multipart, checksums, recuperación
 y permisos reales. Revisar seguridad antes de originales y producción.
 
-## I. Procedimiento propuesto para 7H.4, sujeto a autorización
+## I. Procedimiento vigente
 
-1. Revisar los cambios locales y aprobar por separado su consolidación y el canal
-   de ejecución. El workflow remoto anterior pertenece a la PoC y el nuevo sólo
-   simula. No usar ninguno para migrar. Confirmar rama, SHA, CI, versión `b8eddd2e`
-   al 100 %, permisos y caducidad. Decidir el canal privado de transferencia:
-   preferir ejecución puntual dentro de Cloudflare sin endpoint permanente ni
-   artefactos de identidad. Cualquier recurso temporal exige aprobación previa.
-2. Establecer ventana sin escrituras de identidad. Revalidar la D1 de origen,
-   las tres migraciones, integridad y administrador único. Renovar el bookmark
-   privado y resolver respaldo SQL privado y ensayo de recuperación sin salir de
-   Cloudflare, o detenerse para decidir una alternativa. No reutilizar la excepción
-   de 1F. Mantener el Worker anterior vinculado a su base.
-3. Sólo tras autorización, crear `luminarte-projects-app-db` en la misma cuenta.
-   Registrar su ID por separado, comparar nombre e ID con inventario independiente,
-   exigir que difiera del origen y que esté vacía. Ante historial parcial, parar.
-4. Con autorización específica aplicar sólo las seis migraciones de aplicación
-   en orden al destino. Comprobar historial, definiciones, recuentos, integridad
-   y ausencia de identidades previas. No importar Strapi ni propuestas experimentales.
-5. Ejecutar la transferencia revisada de la identidad por lote en el destino.
-   Comprobar internamente UUID, vínculo, `sub`, rol y correo verificado, sin
-   imprimirlos. Exigir un usuario y una cuenta, cero sesiones, contraseñas y
-   tokens persistidos. Revalidar origen intacto y obtener punto de recuperación
-   del destino. Si se pierde la respuesta, inspeccionar antes de repetir.
-6. Si falla: detener escrituras y conservar ambas bases; no cambiar el binding,
-   borrar, reinicializar ni restaurar automáticamente. Si hay divergencia,
-   revisar y solicitar autorización independiente para recuperar. Cerrar con
-   resultados agregados. R2, publicación y OAuth real corresponden a 7H.5–7H.7.
+Seguir [7H.4](PHASE_7H_4.md). No utilizar el ensayo de transferencia anterior.
