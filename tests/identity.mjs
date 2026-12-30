@@ -96,25 +96,32 @@ async function exercise(mf, db) {
   const users = (...args) => command("/api/users", ...args);
   const edit = (...args) => command("/api/editorial", ...args);
 
-  await check(403, ...await begin());
-  assert.equal(await count("user"), 0);
   const id = randomUUID();
   if (transitioning) {
     const { transition } = await import("./transition.mjs");
-    await transition(db, id);
-    const restored = await login({});
-    assert.ok((await (await check(200, session, restored)).json()).id === id);
+    await transition(db, id, send);
+    const admin = await login({});
+    assert.deepEqual(await (await check(200, session, admin)).json(), { id, role: "admin" });
+    await check(303, logout, admin, "");
+    await check(401, session, admin);
+    await check(403, ...await begin({ sub: "99999" }));
+    const second = await login({});
+    assert.deepEqual(await (await check(200, session, second)).json(), { id, role: "admin" });
     assert.equal(await count("user"), 1);
     assert.equal(await count("account"), 1);
-    // Sin cuenta R2 declarada: ni excepción CSP ni reservas, incluso con sesión válida.
-    const editor = await check(200, `${listing}/new`, restored);
+    assert.ok(await db.prepare(`SELECT 1 FROM active_google g JOIN account a ON a.user_id=g.id
+      WHERE g.id=? AND g.role='admin' AND a.provider_id='google' AND a.password IS NULL
+      AND a.access_token IS NULL AND a.refresh_token IS NULL AND a.id_token IS NULL`).bind(id).first());
+    await assert.rejects(run("UPDATE user SET role='employee'"), /last_admin/);
+    const editor = await check(200, `${listing}/new`, second);
     assert.ok(editor.headers.get("content-security-policy").includes("connect-src 'self';"));
-    await command("/api/media/uploads", 404, restored, {}, { "x-editor-user": id });
+    await command("/api/media/uploads", 404, second, {}, { "x-editor-user": id });
     assert.equal(await count("media_uploads"), 0);
-    console.log("OK · transición, rollback, repetición y login OIDC con la misma identidad");
+    console.log("OK · D1 actualizada, rollback, vínculo Google conservado y segundo acceso");
     return;
   }
-  // Único bootstrap: preparación directa en esta base efímera, sin ruta de alta.
+  await check(403, ...await begin());
+  assert.equal(await count("user"), 0);
   await run(`INSERT INTO user(id,name,email,role,status) VALUES (?,'Test','synthetic.admin@gmail.com','admin','pending')`, id);
   const [path, state] = await begin();
   await check(403, path.replace("state=", "state=x"), state);
@@ -469,18 +476,7 @@ async function exercise(mf, db) {
 }
 
 try {
-  if (transitioning) {
-    const { requireEmpty } = await import("../validation/identity.mjs");
-    const { getPlatformProxy } = await import("wrangler");
-    const proxy = await getPlatformProxy({ configPath: "./wrangler.jsonc", remoteBindings: false,
-      envFiles: [], persist: { path: resolve(root, "v3") } });
-    try {
-      await requireEmpty(proxy.env.DB);
-    } finally {
-      await proxy.dispose();
-    }
-  }
-  execFileSync(resolve("node_modules/.bin/wrangler"),
+  if (!transitioning) execFileSync(resolve("node_modules/.bin/wrangler"),
     ["d1", "migrations", "apply", "DB", "--local", "--config", "wrangler.jsonc", "--persist-to", root],
     { env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" } });
   const mf = new Miniflare(convertV4MiniflareOptions({
