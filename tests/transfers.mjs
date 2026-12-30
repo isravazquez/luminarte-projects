@@ -86,9 +86,9 @@ const transport = createServer(async (req, res) => {
   });
   if (req.headers.origin && req.headers.origin !== origin) return res.writeHead(403).end();
   res.setHeader("Access-Control-Allow-Origin", origin ?? "null");
-  res.setHeader("Access-Control-Allow-Methods", cors.AllowedMethods.join(","));
-  res.setHeader("Access-Control-Allow-Headers", cors.AllowedHeaders.join(","));
-  res.setHeader("Access-Control-Expose-Headers", cors.ExposeHeaders.join(","));
+  res.setHeader("Access-Control-Allow-Methods", cors.allowed.methods.join(","));
+  res.setHeader("Access-Control-Allow-Headers", cors.allowed.headers.join(","));
+  res.setHeader("Access-Control-Expose-Headers", cors.exposeHeaders.join(","));
   if (req.method === "OPTIONS") return res.writeHead(204).end();
   if (!valid(req, url)) return res.writeHead(403).end();
   if (offline) { rejected++; return res.writeHead(503).end(); }

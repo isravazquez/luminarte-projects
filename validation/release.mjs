@@ -14,16 +14,16 @@ export function intent(env) {
   assert.ok(/^[a-f0-9]{40}$/.test(sha) && env.FULL_CI_SHA === sha);
   if (!env.VALIDATION_OPERATION) return "preflight";
   const [action, run, commit, version, ...extra] = env.VALIDATION_OPERATION.split(":");
-  assert.ok(["verify-schema", "verify-identity", "verify-storage", "migrate-app", "transfer-identity",
-    "deploy-validation", "smoke", "recover-worker"].includes(action));
+  assert.ok(["verify-schema", "verify-identity", "verify-storage",
+    "deploy-validation", "smoke"].includes(action));
   assert.ok(!extra.length && env.GITHUB_RUN_ATTEMPT === "1" && /^[1-9]\d*$/.test(run) &&
     run === env.GITHUB_RUN_NUMBER && commit === sha && version === env.ACTIVE_VERSION &&
     /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(version));
-  assert.ok(action === "recover-worker" ? version !== baseline : action === "smoke" || version === baseline);
+  assert.ok(action === "smoke" || version === baseline);
   return action;
 }
 
 export function preflight(env) {
   assert.ok(intent(env) === "preflight", "7H.3: operaciones remotas bloqueadas");
-  console.log("Preflight local: rama, entorno, CI completa y D1 de origen verificados. Sin acceso remoto.");
+  console.log("Preflight local: rama, entorno, CI completa e ID de D1 verificados. Sin acceso remoto.");
 }

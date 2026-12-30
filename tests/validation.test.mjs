@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 import { validationDatabaseId } from "../experiments/cloudflare-poc/validation/preflight.mjs";
 import { mediaOrigin, signPut } from "../src/lib/storage/sign.ts";
 import { application, checkWorker, cors, origin, runtimeSecrets, validationConfig, worker } from "../validation/config.mjs";
 import { baseline, intent, preflight } from "../validation/release.mjs";
+import { prepare } from "../validation/prepare.mjs";
 
 const build = JSON.parse(readFileSync("dist/server/wrangler.json", "utf8"));
 const sha = "b".repeat(40);
@@ -16,13 +17,13 @@ const env = {
   GITHUB_RUN_NUMBER: "42", GITHUB_RUN_ATTEMPT: "1", GITHUB_SHA: sha, FULL_CI_SHA: sha,
   ACTIVE_VERSION: baseline, RELEASE_ENVIRONMENT: "cloudflare-validation", INITIALIZE_D1: "false",
   WORKERS_SUBDOMAIN: "luminarte", CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
-  D1_DATABASE_ID: validationDatabaseId, APP_D1_DATABASE_ID: crypto.randomUUID(),
+  D1_DATABASE_ID: validationDatabaseId,
   GOOGLE_CLIENT_ID: "offline.apps.googleusercontent.com", MEDIA_BUCKET_NAME: "luminarte-projects-media",
 };
 const inventory = {
   account: env.CLOUDFLARE_ACCOUNT_ID, worker,
   databases: [{ name: "luminarte-projects-db", uuid: validationDatabaseId },
-    { name: application, uuid: env.APP_D1_DATABASE_ID }, { name: "other", uuid: crypto.randomUUID() }],
+    { name: "other", uuid: crypto.randomUUID() }],
   bucket: { name: env.MEDIA_BUCKET_NAME, public: false, storageClass: "Standard", cors: [cors] },
 };
 
@@ -35,17 +36,26 @@ test("paquete Astro aislado: Wrangler local, recursos explícitos, sin secretos 
   for (const key of Object.keys(secrets)) assert.throws(() => runtimeSecrets({ ...secrets, [key]: "" }));
   const config = validationConfig(build, { ...env, ...secrets }, inventory);
   assert.equal(config.vars.AUTH_ORIGIN, "https://luminarte-projects.luminarte.workers.dev");
-  assert.equal(config.d1_databases[0].database_id, env.APP_D1_DATABASE_ID);
+  assert.equal(config.d1_databases[0].database_id, validationDatabaseId);
+  assert.equal(config.d1_databases[0].database_name, application);
   assert.deepEqual(config.r2_buckets, [{ binding: "MEDIA_BUCKET", bucket_name: env.MEDIA_BUCKET_NAME }]);
-  assert.deepEqual(cors, { AllowedOrigins: [origin], AllowedMethods: ["PUT"],
-    AllowedHeaders: ["Content-Type", "If-None-Match"], ExposeHeaders: ["ETag"], MaxAgeSeconds: 600 });
+  assert.deepEqual(cors, { allowed: { origins: [origin], methods: ["PUT"],
+    headers: ["Content-Type", "If-None-Match"] }, exposeHeaders: ["ETag"], maxAgeSeconds: 600 });
   mkdirSync(".wrangler", { recursive: true });
   const root = mkdtempSync(resolve(".wrangler/validation-"));
   try {
     cpSync("dist", `${root}/dist`, { recursive: true });
-    writeFileSync(`${root}/dist/server/wrangler.json`, JSON.stringify(config));
+    const previous = { ...inventory, versions: [{ id: baseline, percentage: 100 }],
+      bindings: [{ type: "d1", name: "DB", id: validationDatabaseId }] };
+    const target = { ...env, ...secrets };
+    delete target.MEDIA_BUCKET_NAME;
+    const stage = objects => prepare(`${root}/dist`, target,
+      { ...previous, bucket: { ...inventory.bucket, objects } });
+    assert.throws(() => stage(1), /R2 no está vacío/);
+    const file = stage(0);
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), config);
     execFileSync(resolve("node_modules/.bin/wrangler"), ["deploy", "--dry-run", "--config",
-      "dist/server/wrangler.json", "--outdir", "package"], { cwd: root, stdio: "pipe",
+      file, "--outdir", "package"], { cwd: root, stdio: "pipe",
       env: { PATH: process.env.PATH, HOME: root, CI: "1", WRANGLER_SEND_METRICS: "false" } });
     for (const dir of ["dist", "package"]) {
       for (const entry of readdirSync(`${root}/${dir}`, { recursive: true, withFileTypes: true })) {
@@ -65,16 +75,18 @@ test("paquete Astro aislado: Wrangler local, recursos explícitos, sin secretos 
   }
 });
 
-test("D1 y R2: excluir origen, terceros, destinos ambiguos y políticas abiertas", () => {
-  for (const id of [undefined, validationDatabaseId, inventory.databases[2].uuid, build.d1_databases[0].database_id]) {
-    assert.throws(() => validationConfig(build, { ...env, APP_D1_DATABASE_ID: id }, inventory));
+test("D1 y R2: excluir terceros, destinos ambiguos y políticas abiertas", () => {
+  for (const id of [undefined, inventory.databases[1].uuid, build.d1_databases[0].database_id]) {
+    assert.throws(() => validationConfig(build, { ...env, D1_DATABASE_ID: id }, inventory));
   }
-  for (const mismatch of [{ databases: [...inventory.databases, inventory.databases[1]] },
+  for (const mismatch of [{ databases: [...inventory.databases, inventory.databases[0]] },
+    { databases: [{ name: application, uuid: crypto.randomUUID() }] },
+    { databases: [{ name: "other", uuid: validationDatabaseId }] },
     { account: "c".repeat(32) }, { worker: "other" }]) {
     assert.throws(() => validationConfig(build, env, { ...inventory, ...mismatch }));
   }
   for (const change of [{ public: true }, { name: "other" }, { storageClass: "InfrequentAccess" },
-    { cors: [{ ...cors, AllowedOrigins: ["*"] }] }]) {
+    { cors: [{ ...cors, allowed: { ...cors.allowed, origins: ["*"] } }] }]) {
     assert.throws(() => validationConfig(build, env, { ...inventory, bucket: { ...inventory.bucket, ...change } }));
   }
   const vars = validationConfig(build, env, inventory).vars;
@@ -96,9 +108,13 @@ test("dispatch: CI completa del mismo SHA, ejecución única y cierre de todas l
     { FULL_CI_SHA: "" }, { FULL_CI_SHA: "c".repeat(40) }, { VALIDATION_OPERATION: "deploy" }]) {
     assert.throws(() => preflight({ ...env, ...mismatch }));
   }
-  for (const action of ["verify-schema", "verify-identity", "verify-storage", "migrate-app", "transfer-identity",
-    "deploy-validation", "smoke", "recover-worker"]) {
+  for (const action of ["transfer-identity", "migrate-app", "recover-worker"]) {
     const version = action === "recover-worker" ? crypto.randomUUID() : baseline;
+    assert.throws(() => intent({ ...env, ACTIVE_VERSION: version,
+      VALIDATION_OPERATION: `${action}:42:${sha}:${version}` }));
+  }
+  for (const action of ["verify-schema", "verify-identity", "verify-storage", "deploy-validation", "smoke"]) {
+    const version = baseline;
     const request = { ...env, ACTIVE_VERSION: version, VALIDATION_OPERATION: `${action}:42:${sha}:${version}` };
     assert.equal(intent(request), action);
     assert.throws(() => preflight(request));
@@ -113,7 +129,7 @@ test("recuperación: cada versión debe volver con su D1 y sus bindings compatib
     bindings: [{ type: "d1", name: "DB", id: validationDatabaseId }] };
   const next = crypto.randomUUID();
   const integrated = { ...inventory, versions: [{ id: next, percentage: 100 }], bindings: [
-    { type: "d1", name: "DB", id: env.APP_D1_DATABASE_ID },
+    { type: "d1", name: "DB", id: validationDatabaseId },
     { type: "r2_bucket", name: "MEDIA_BUCKET", bucket_name: env.MEDIA_BUCKET_NAME },
   ] };
   checkWorker(previous, env, baseline, true);
