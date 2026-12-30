@@ -3,7 +3,7 @@ import { validationDatabaseId } from "../experiments/cloudflare-poc/validation/p
 
 export const baseline = "b8eddd2e-49a4-42cf-8936-01ad0dcb0353";
 
-// Un permiso válido identifica una intención; nunca ejecuta la operación.
+// El formulario predeterminado nunca autoriza escrituras.
 export function intent(env) {
   assert.ok(env.GITHUB_ACTIONS === "true" && env.GITHUB_EVENT_NAME === "workflow_dispatch" &&
     env.GITHUB_REPOSITORY === "isravazquez/luminarte-projects" &&
@@ -12,18 +12,15 @@ export function intent(env) {
     env.D1_DATABASE_ID === validationDatabaseId);
   const sha = env.GITHUB_SHA;
   assert.ok(/^[a-f0-9]{40}$/.test(sha) && env.FULL_CI_SHA === sha);
-  if (!env.VALIDATION_OPERATION) return "preflight";
-  const [action, run, commit, version, ...extra] = env.VALIDATION_OPERATION.split(":");
-  assert.ok(["verify-schema", "verify-identity", "verify-storage",
-    "deploy-validation", "smoke"].includes(action));
-  assert.ok(!extra.length && env.GITHUB_RUN_ATTEMPT === "1" && /^[1-9]\d*$/.test(run) &&
-    run === env.GITHUB_RUN_NUMBER && commit === sha && version === env.ACTIVE_VERSION &&
-    /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(version));
-  assert.ok(action === "smoke" || version === baseline);
-  return action;
+  assert.ok(!env.VALIDATION_OPERATION, "Retirar autorizaciones heredadas");
+  if (!env.CONFIRM_INTEGRATION) return "preflight";
+  assert.ok(env.GITHUB_RUN_ATTEMPT === "1" && env.GITHUB_ACTOR === "isravazquez" &&
+    env.GITHUB_TRIGGERING_ACTOR === env.GITHUB_ACTOR &&
+    env.CONFIRM_INTEGRATION === `integrate:${sha}:${baseline}`);
+  return "integrate";
 }
 
 export function preflight(env) {
-  assert.ok(intent(env) === "preflight", "7H.3: operaciones remotas bloqueadas");
+  assert.ok(intent(env) === "preflight");
   console.log("Preflight local: rama, entorno, CI completa e ID de D1 verificados. Sin acceso remoto.");
 }

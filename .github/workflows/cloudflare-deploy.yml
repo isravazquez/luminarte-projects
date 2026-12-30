@@ -8,6 +8,11 @@ on:
         type: boolean
         default: false
         required: true
+      confirmation:
+        description: Leave empty for read-only preflight. Integration requires the approved SHA and active version.
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -26,7 +31,11 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && needs.ci.result == 'success' && needs.ci.outputs.full_ci_sha == github.sha
     environment: &validation_environment cloudflare-validation
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+      CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false'
+      WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,8 +45,13 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      # 7H.3: sin secretos ni comandos de Cloudflare. No ejecutar el publicador de la PoC.
-      - name: Check branch tip and offline preflight only
+      - name: Build without credentials
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse refs/remotes/origin/refactor/cloudflare)" = "$GITHUB_SHA"
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Protected preflight or explicitly confirmed intervention
         env:
           FULL_CI_SHA: ${{ needs.ci.outputs.full_ci_sha }}
           RELEASE_ENVIRONMENT: *validation_environment
@@ -45,7 +59,14 @@ jobs:
           D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
           WORKERS_SUBDOMAIN: ${{ vars.WORKERS_SUBDOMAIN }}
           VALIDATION_OPERATION: ${{ vars.VALIDATION_OPERATION }}
-        run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse refs/remotes/origin/refactor/cloudflare)" = "$GITHUB_SHA"
-          node --input-type=module -e 'import { preflight } from "./validation/release.mjs"; preflight(process.env)'
+          CONFIRM_INTEGRATION: ${{ inputs.confirmation }}
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          VALIDATION_GATE: ${{ secrets.VALIDATION_GATE }}
+          VALIDATION_AUTH_SECRET: ${{ secrets.VALIDATION_AUTH_SECRET }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          MEDIA_ACCESS_ID: ${{ secrets.MEDIA_ACCESS_ID }}
+          MEDIA_ACCESS_SECRET: ${{ secrets.MEDIA_ACCESS_SECRET }}
+        run: node validation/intervention.mjs

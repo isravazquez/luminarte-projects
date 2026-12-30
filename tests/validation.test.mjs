@@ -36,6 +36,7 @@ test("paquete Astro aislado: Wrangler local, recursos explícitos, sin secretos 
   for (const key of Object.keys(secrets)) assert.throws(() => runtimeSecrets({ ...secrets, [key]: "" }));
   const config = validationConfig(build, { ...env, ...secrets }, inventory);
   assert.equal(config.vars.AUTH_ORIGIN, "https://luminarte-projects.luminarte.workers.dev");
+  assert.equal(config.keep_vars, true);
   assert.equal(config.d1_databases[0].database_id, validationDatabaseId);
   assert.equal(config.d1_databases[0].database_name, application);
   assert.deepEqual(config.r2_buckets, [{ binding: "MEDIA_BUCKET", bucket_name: env.MEDIA_BUCKET_NAME }]);
@@ -113,14 +114,14 @@ test("dispatch: CI completa del mismo SHA, ejecución única y cierre de todas l
     assert.throws(() => intent({ ...env, ACTIVE_VERSION: version,
       VALIDATION_OPERATION: `${action}:42:${sha}:${version}` }));
   }
-  for (const action of ["verify-schema", "verify-identity", "verify-storage", "deploy-validation", "smoke"]) {
-    const version = baseline;
-    const request = { ...env, ACTIVE_VERSION: version, VALIDATION_OPERATION: `${action}:42:${sha}:${version}` };
-    assert.equal(intent(request), action);
-    assert.throws(() => preflight(request));
-    for (const change of [{ GITHUB_RUN_NUMBER: "43" }, { GITHUB_RUN_ATTEMPT: "2" }, { ACTIVE_VERSION: "" }]) {
-      assert.throws(() => intent({ ...request, ...change }));
-    }
+  const request = { ...env, GITHUB_ACTOR: "isravazquez", GITHUB_TRIGGERING_ACTOR: "isravazquez",
+    CONFIRM_INTEGRATION: `integrate:${sha}:${baseline}` };
+  assert.equal(intent(request), "integrate");
+  assert.throws(() => preflight(request));
+  for (const change of [{ GITHUB_ACTOR: "other" }, { GITHUB_TRIGGERING_ACTOR: "other" },
+    { GITHUB_RUN_ATTEMPT: "2" }, { CONFIRM_INTEGRATION: `integrate:${sha}:${crypto.randomUUID()}` },
+    { CONFIRM_INTEGRATION: `integrate:${"c".repeat(40)}:${baseline}` }]) {
+    assert.throws(() => intent({ ...request, ...change }));
   }
 });
 

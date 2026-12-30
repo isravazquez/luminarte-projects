@@ -15,9 +15,9 @@ export function statements(file) {
     .map(sql => sql.trim()).filter(sql => sql && !(old && sql.startsWith("CREATE TABLE `mock_mail`")));
 }
 
-const schema = `SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL
+export const schema = `SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL
   AND name NOT GLOB 'sqlite_*' AND name NOT IN ('_cf_KV','d1_migrations') ORDER BY type,name`;
-function definitions(files) {
+export function definitions(files) {
   const reference = new DatabaseSync(":memory:");
   try {
     for (const sql of files.flatMap(statements)) reference.exec(sql);
@@ -42,7 +42,7 @@ const allowed = `VALUES
   ('ar-lit','ar-lit','ar-lit','published','AR · lit','160 × 85 × 16 cm · Prueba sintética','model',0,'/examples/lit.glb'),
   ('ar-lit','ar-lit','ar-lit','published','AR · lit','160 × 85 × 16 cm · Prueba sintética','video',0,'/examples/test.mp4'),
   ('ar-plain','ar-plain','ar-plain','published','AR · plain','160 × 85 × 16 cm · Prueba sintética','model',0,'/examples/plain.glb')`;
-const source = `(SELECT count(*) FROM user)=1 AND (SELECT count(*) FROM account)=1
+export const source = `(SELECT count(*) FROM user)=1 AND (SELECT count(*) FROM account)=1
   AND NOT EXISTS(SELECT 1 FROM session)
   AND EXISTS(SELECT 1 FROM user u JOIN account a ON a.user_id=u.id
     WHERE u.role='admin' AND u.status='active' AND u.email_verified=1
@@ -109,8 +109,12 @@ export async function upgradeBatch(db) {
   return upgradeStatements().map(sql => db.prepare(sql));
 }
 
+export function bridgeSql() {
+  return upgradeStatements().map(sql => sql.replace(/;?$/, ";")).join("\n") + "\n";
+}
+
 // Sólo generar el fichero para revisión. La ejecución remota requiere autorización independiente.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   assert.deepEqual(process.argv.slice(2), ["--sql"]);
-  console.log(upgradeStatements().map(sql => sql.replace(/;?$/, ";")).join("\n"));
+  process.stdout.write(bridgeSql());
 }
