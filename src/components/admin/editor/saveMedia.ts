@@ -117,10 +117,17 @@ export function uploadSession(key: string, userId: string) {
         forget();
         void task?.cancel().catch(() => undefined);
         if (error.status === 422) {
-          if (!error.format) {
+          const name = files[index].originalName;
+          if (error.reason === "security") {
+            throw new FileProblem(`${name} se bloqueó por seguridad. Revisa las referencias externas, las dimensiones y la complejidad.`);
+          }
+          if (error.reason === "format") {
+            throw new FileProblem(`No se pudo validar la estructura de ${name}. Comprueba que la exportación esté completa.`);
+          }
+          if (error.reason === "transfer") {
             throw new FileProblem(`No se pudo comprobar la transferencia de ${files[index].originalName}. Vuelve a intentar la subida.`);
           }
-          const hint = { usdz: "Elige un USDZ con capa USDA y texturas internas.", model: "Usa un GLB con recursos integrados.",
+          const hint = { usdz: "Elige un USDZ con capa USDA y texturas internas.", model: "El GLB usa una extensión o variante de compresión no admitida.",
             video: "Usa un MP4 H.264 progresivo.", image: "Elige otra fotografía." };
           throw new FileProblem(`${files[index].originalName} no es compatible. ${hint[files[index].kind]}`);
         }

@@ -7,6 +7,7 @@ import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { provider } from "../experiments/cloudflare-poc/validation/auth.mjs";
 import { editorTests } from "./editor-identity.mjs";
 import { mediaBucket } from "../src/lib/storage/sign.ts";
+import { triangle } from "./fixtures/media-7d/samples.mjs";
 
 // Probar el Worker de Astro compilado, sin sockets de salida ni credenciales del entorno.
 const origin = "https://projects.invalid";
@@ -186,12 +187,19 @@ async function exercise(mf, db) {
   await upload(403, verify, { "x-editor-user": randomUUID() });
   assert.deepEqual(await (await upload(200, verify)).json(), { prepared: true });
   await upload(200, verify);
-  for (const code of ["transfer", "format"]) {
+  for (const code of ["transfer", "format", "security", "unsupported"]) {
+    const model = code === "security" || code === "unsupported";
+    const bytes = model ? triangle(m => {
+      if (code === "security") m.buffers[0].uri = "https://example.invalid/mesh";
+      else m.extensionsRequired = ["UNKNOWN"];
+    }) : Buffer.alloc(photoBytes.length);
+    const spec = model ? { kind: "model", originalName: "test.glb", mimeType: "model/gltf-binary",
+      sizeBytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") } : file;
     const [sample] = await (await upload(200, { ...photoJob, operation: randomUUID(),
-      input: { ...photoJob.input, projectId: randomUUID() } })).json();
+      input: { ...photoJob.input, files: [spec], projectId: randomUUID() } })).json();
     await upload(200, { action: "sign", id: sample.id, numbers: [1] });
-    await (await mf.getR2Bucket("MEDIA_BUCKET")).put(`pending/${sample.id}`, Buffer.alloc(photoBytes.length),
-      { httpMetadata: { contentType: code === "transfer" ? "image/jpeg" : file.mimeType } });
+    await (await mf.getR2Bucket("MEDIA_BUCKET")).put(`pending/${sample.id}`, bytes,
+      { httpMetadata: { contentType: code === "transfer" ? "image/jpeg" : spec.mimeType } });
     const result = await upload(code === "transfer" ? 422 : 200, { action: "receive", id: sample.id, parts: [] });
     const rejection = code === "transfer" ? result : await upload(422, { action: "verify", id: sample.id });
     assert.deepEqual(await rejection.json(), { code });

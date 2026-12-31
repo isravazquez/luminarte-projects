@@ -1,6 +1,9 @@
 import { defineConfig } from "astro/config";
 import cloudflare from "@astrojs/cloudflare";
 import tailwindcss from "@tailwindcss/vite";
+import { syncDraco } from "./scripts/draco.mjs";
+
+syncDraco();
 
 export default defineConfig({
   output: "server",

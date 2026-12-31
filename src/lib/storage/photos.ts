@@ -13,6 +13,8 @@ async function png(file: Reader) {
   };
   check(depths[header[25]]?.includes(header[24]) && !header[26] && !header[27] && header[28] <= 1);
   let offset = 33, data = false, ended = false, palette = false;
+  const z = Buffer.alloc(2);
+  let prefix = 0;
   const stream = (await file.stream(33, file.size - 33)).getReader();
   let available: Uint8Array = new Uint8Array();
   async function consume(n: number, handle: (part: Uint8Array) => void) {
@@ -39,17 +41,21 @@ async function png(file: Reader) {
     const length = chunk.readUInt32BE(), name = chunk.toString("latin1", 4);
     let sum = crc32(chunk.subarray(4)), remaining = length;
     check(/^[a-zA-Z]{4}$/.test(name) && offset + 12 + length <= file.size);
-    check(!["acTL", "fcTL", "fdAT", "IHDR"].includes(name));
+    check(!["acTL", "fcTL", "fdAT"].includes(name), "animation");
+    check(name !== "IHDR");
     if (name === "PLTE") {
       check(!palette && !data && length > 0 && length <= 768 && length % 3 === 0);
       palette = true;
     } else if (name === "IDAT") {
       check(!ended && (header[25] !== 3 || palette));
-      if (!data) {
-        const z = await small(2);
-        check(length >= 2 && (z[0] & 15) === 8 && z.readUInt16BE() % 31 === 0 && !(z[1] & 32));
-        sum = crc32(z, sum);
-        remaining -= 2;
+      // El flujo zlib puede comenzar en varios IDAT consecutivos, incluso vacíos.
+      if (prefix < 2 && length) {
+        const part = await small(Math.min(2 - prefix, length));
+        z.set(part, prefix);
+        prefix += part.length;
+        if (prefix === 2) check((z[0] & 15) === 8 && z.readUInt16BE() % 31 === 0 && !(z[1] & 32));
+        sum = crc32(part, sum);
+        remaining -= part.length;
       }
       data = true;
     } else if (name !== "IEND") {
@@ -59,7 +65,7 @@ async function png(file: Reader) {
     await consume(remaining, part => { sum = crc32(part, sum); });
     offset += 12 + length;
     check(sum === (await small(4)).readUInt32BE());
-    if (name === "IEND") check(data && !length && offset === file.size);
+    if (name === "IEND") check(prefix === 2 && !length && offset === file.size);
     return name;
   };
   try {
@@ -71,17 +77,24 @@ async function png(file: Reader) {
 }
 
 async function jpeg(file: Reader) {
-  const b = await file.read(0, Math.min(file.size, 262144));
+  let b = await file.read(0, Math.min(file.size, 262144));
   check(b.length >= 32 && b.readUInt16BE() === 0xffd8 &&
     (await file.read(file.size - 2, 2)).readUInt16BE() === 0xffd9);
   let frame = 0, quant = false, huffman = false, p = 2;
-  for (let i = 0; i < 256 && p + 4 <= b.length; i++) {
+  let base = 0;
+  for (let i = 0; i < 256 && base + p + 4 <= file.size; i++) {
+    // Perfiles ICC y EXIF grandes: ampliar sólo al cruzar la ventana.
+    if (p + 65537 > b.length && base + b.length < file.size) {
+      base += p;
+      p = 0;
+      b = await file.read(base, Math.min(file.size - base, 262144));
+    }
     check(b[p++] === 255);
     while (b[p] === 255) p++;
     check(p + 3 <= b.length);
     const marker = b[p++], length = b.readUInt16BE(p);
     check(length >= 2 && p + length <= b.length);
-    if (marker === 0xc0 || marker === 0xc2) {
+    if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
       check(!frame && length >= 11 && b[p + 2] === 8);
       frame = b[p + 7];
       check([1, 3, 4].includes(frame) && length === 8 + frame * 3);
@@ -94,7 +107,7 @@ async function jpeg(file: Reader) {
       huffman = true;
     } else if (marker === 0xda) {
       check(frame && quant && huffman && b[p + 2] > 0 && b[p + 2] <= frame &&
-        length === 6 + 2 * b[p + 2] && p + length < file.size - 2);
+        length === 6 + 2 * b[p + 2] && base + p + length < file.size - 2);
       return;
     } else check((marker >= 0xe0 && marker <= 0xef) || marker === 0xfe || marker === 0xdd);
     p += length;
@@ -113,7 +126,8 @@ async function webp(file: Reader) {
     const name = b.toString("latin1", 0, 4), n = b.readUInt32LE(4);
     check(n > 0 && p + 8 + n + (n & 1) <= file.size);
     if (name === "VP8X") {
-      check(p === 12 && n === 10 && !(b[8] & 0xc3) && !b.readUIntLE(9, 3));
+      check(p === 12 && n === 10 && !(b[8] & 0xc1) && !b.readUIntLE(9, 3));
+      check(!(b[8] & 2), "animation");
       width = 1 + b.readUIntLE(12, 3);
       height = 1 + b.readUIntLE(15, 3);
       dimensions(width, height);
@@ -134,7 +148,11 @@ async function webp(file: Reader) {
       dimensions(w, h);
       check(!width || (width === w && height === h));
       image = true;
-    } else check(width && ["EXIF", "XMP ", "ICCP", "ALPH"].includes(name));
+    } else {
+      check(name !== "ANIM" && name !== "ANMF", "animation");
+      if (["EXIF", "XMP ", "ICCP", "ALPH"].includes(name)) check(width);
+      else check(image && /^[ -~]{4}$/.test(name)); // Bloques opcionales tras la imagen.
+    }
     p += 8 + n + (n & 1);
   }
   check(image && p === file.size);

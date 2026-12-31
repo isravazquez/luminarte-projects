@@ -9,6 +9,7 @@ dist/
 
 # dependencies
 node_modules/
+/public/vendor/draco/
 
 # logs
 npm-debug.log*

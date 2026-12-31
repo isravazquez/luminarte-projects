@@ -10,8 +10,8 @@ type Options = {
 
 export class TransferError extends Error {
   readonly status: number;
-  readonly format: boolean;
-  constructor(status: number, format = false) {
+  readonly reason: "transfer" | "security" | "unsupported" | "format";
+  constructor(status: number, reason: TransferError["reason"] = "transfer") {
     super(status === 410 ? "La subida caducó. Vuelve a guardar para iniciar una nueva." :
       status === 401 ? "Inicia sesión para reanudar la subida." :
       status === 409 ? "La reserva ha cambiado o ha caducado. Revisa el proyecto antes de guardar." :
@@ -20,7 +20,7 @@ export class TransferError extends Error {
       status === 400 ? "Revisa los nombres y formatos de los archivos." :
       "No se pudo completar la subida. Conserva los archivos y vuelve a intentarlo.");
     this.status = status;
-    this.format = format;
+    this.reason = reason;
   }
 }
 
@@ -53,8 +53,9 @@ async function post<T>(user: string, body: unknown, signal: AbortSignal): Promis
   }).catch(() => { signal.throwIfAborted(); throw new TransferError(0); });
   if (!response.ok) {
     const info = response.status === 422 ? await response.json().catch(() => null) : null;
+    const code = info && typeof info === "object" && "code" in info ? info.code : null;
     throw new TransferError(response.status,
-      !!info && typeof info === "object" && "code" in info && info.code === "format");
+      code === "security" || code === "unsupported" || code === "format" ? code : "transfer");
   }
   return response.json();
 }

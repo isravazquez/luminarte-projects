@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { fixtureId } from "./scale/proposals.mjs";
 
 // npm run fixtures + npm run dev / npm run preview, en terminales separadas.
@@ -93,7 +93,8 @@ for (const file of ["lit.glb", "plain.glb", "test.mp4"]) {
   assert.equal(range.status, 206);
   assert.ok(Buffer.from(await range.arrayBuffer()).equals(bytes.subarray(0, 16)));
 }
-for (const file of readdirSync("public/vendor")) {
+for (const file of readdirSync("public/vendor", { recursive: true })) {
+  if (!statSync(`public/vendor/${file}`).isFile()) continue;
   const res = await get(`/vendor/${file}`);
   assert.ok(Buffer.from(await res.arrayBuffer()).equals(readFileSync(`public/vendor/${file}`)), file);
 }

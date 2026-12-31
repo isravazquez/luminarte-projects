@@ -9,6 +9,8 @@ function box(b: Buffer, p: number, remaining: number) {
   check(p + header <= b.length);
   const size = raw === 1 ? Number(b.readBigUInt64BE(p + 8)) : raw || remaining;
   check(size >= header && size <= remaining);
+  // ISO BMFF: UUID extendido de 16 bytes, también en cajas anidadas.
+  if (kind === "uuid") check(size >= header + 16);
   return { kind, size, header };
 }
 function children(b: Buffer, start = 0) {
@@ -120,7 +122,10 @@ export async function mp4(file: Reader) {
       check(!start && size > header);
       start = p + header;
       end = p + size;
-    } else check(kind === "free" || kind === "skip" || kind === "wide");
+    } else {
+      // Cajas auxiliares sin intervenir en la selección de pistas ni en los offsets.
+      check(["free", "skip", "wide", "uuid"].includes(kind), "container");
+    }
     p += size;
   }
   check(moov && start);

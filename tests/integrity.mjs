@@ -67,6 +67,19 @@ try {
     invalid++;
   }
   console.log("OK · seis formatos, animación USDA y casos rechazados:", invalid);
+  // La extensión no exime del control de recursos ni permite accessors huérfanos.
+  const draco = "KHR_draco_mesh_compression";
+  await assert.rejects(inspect(samples[4], triangle(m => {
+    m.extensionsRequired = m.extensionsUsed = [draco];
+    delete m.accessors[0].bufferView;
+  })), InvalidMedia);
+  await assert.rejects(inspect(samples[4], triangle(m => {
+    m.extensionsUsed = [draco];
+    m.meshes[0].primitives[0].extensions = { [draco]: { bufferView: 0, attributes: { POSITION: 0 } } };
+    m.meshes[0].primitives[0].indices = 1;
+    m.accessors.push({ bufferView: 0, componentType: 5123, type: "SCALAR", count: 3 });
+  })), InvalidMedia);
+  await assert.rejects(inspect(samples[3], Buffer.concat([video, Buffer.from("0000000875756964", "hex")])), InvalidMedia);
   // Comprobar el filtro de códec, sin confundir estas etiquetas con un original de iPhone.
   for (const codec of ["hvc1", "hev1"]) {
     const tagged = Buffer.from(video);

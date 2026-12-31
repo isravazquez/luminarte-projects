@@ -21,7 +21,8 @@ function layer(text: string, images: Set<string>) {
       p = end;
     } else if (char === "@") {
       const end = text.indexOf("@", p + 1);
-      check(end > p + 1 && images.has(text.slice(p + 1, end)), "external");
+      const path = text.slice(p + 1, end).replace(/^\.\//, "");
+      check(end > p + 1 && images.has(path), "external");
       p = end;
     } else if (Object.hasOwn(closing, char)) {
       check(stack.length < 64);
@@ -62,7 +63,7 @@ export async function usdz(file: Reader) {
     check(n && n <= 255 && p + 46 + n <= length);
     const name = directory.toString("latin1", p + 46, p + 46 + n);
     check(/^[a-z0-9_-][a-z0-9_. /-]*$/i.test(name) && !name.split("/").some(s => !s || s.startsWith(".")) &&
-      !names.has(name.toLowerCase()));
+      !names.has(name.toLowerCase()), "external");
     names.add(name.toLowerCase());
     const header = await file.read(local, 30 + n);
     check(header.readUInt32LE() === 0x04034b50 && header.readUInt16LE(6) === flags && !header.readUInt16LE(8) &&

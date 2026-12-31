@@ -94,7 +94,7 @@ function failure(res, status) {
     "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'" })
     .end(`<!doctype html><html lang="es"><title>Panel local</title><p>${message}</p><a href="${local}/login">Volver al acceso</a></html>`);
 }
-const types = { ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".mp4": "video/mp4", ".glb": "model/gltf-binary",
+const types = { ".js": "text/javascript", ".wasm": "application/wasm", ".css": "text/css", ".woff2": "font/woff2", ".mp4": "video/mp4", ".glb": "model/gltf-binary",
   ".woff": "font/woff", ".avif": "image/avif", ".png": "image/png", ".webp": "image/webp" };
 
 export async function serve({ mf, db, google, origin, gate, claims, staff }) {
@@ -156,7 +156,7 @@ export async function serve({ mf, db, google, origin, gate, claims, staff }) {
         return stream.on("error", () => res.destroy()).pipe(res);
       }
       if (req.method === "HEAD") return failure(res, 405);
-      if (/^\/(?:_astro\/[\w.-]+|vendor\/[\w.-]+\.js|logo\.avif|logo\.png|favicon\.png)$/.test(path)) {
+      if (/^\/(?:_astro\/[\w.-]+|vendor\/[\w.-]+\.js|vendor\/draco\/\w+\.(?:js|wasm)|logo\.avif|logo\.png|favicon\.png)$/.test(path)) {
         const file = `dist/client${path}`;
         const bytes = readFileSync(file);
         return res.writeHead(200, { "Content-Type": types[extname(file)] }).end(bytes);
@@ -218,7 +218,7 @@ export async function serve({ mf, db, google, origin, gate, claims, staff }) {
         }
       }
       if (path.startsWith("/preview/")) {
-        res.setHeader("Content-Security-Policy", "default-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'");
+        res.setHeader("Content-Security-Policy", "default-src 'self' data: blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'");
       }
       const location = response.headers.get("location");
       if (location) res.setHeader("Location", new URL(location, origin).pathname);

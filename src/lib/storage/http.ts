@@ -62,7 +62,11 @@ export async function mediaCommand(db: D1Database, actor: Actor, env: MediaBindi
     if (code === "media:limit") return { status: 413 };
     if (code === "media:mismatch" || error instanceof InvalidMedia) {
       const transfer = ["media:mismatch", "media:replaced", "media:digest"].includes(code);
-      return { status: 422, data: { code: transfer ? "transfer" : "format" } };
+      const security = ["media:external", "media:complexity", "media:dimensions"].includes(code);
+      const unsupported = ["media:codec", "media:extension", "media:usd-profile", "media:draco",
+        "media:container", "media:animation"].includes(code);
+      return { status: 422, data: { code: transfer ? "transfer" : security ? "security" :
+        unsupported ? "unsupported" : "format" } };
     }
     if (["media:format", "media:intent", "media:parts", "media:model"].includes(code)) return { status: 400 };
     if (["media:conflict", "media:expired", "media:missing"].includes(code)) return { status: 409 };
