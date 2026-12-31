@@ -336,6 +336,8 @@ async function exercise(mf, db) {
   await preview(null);
   await media(404);
   await media(401, privateFile);
+  await media(401, privateFile, { range: "bytes=0-7" });
+  await media(401, privateFile, { method: "HEAD", who: "unrelated=1" });
   await media(200, privateFile, { who: employeeSession });
   await media(200, privateFile, { who: admin, method: "HEAD" });
   await media(403, privateFile, { who: admin, extra: { "sec-fetch-site": "cross-site" } });
