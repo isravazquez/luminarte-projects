@@ -16,8 +16,10 @@ export function intent(env) {
   if (!env.CONFIRM_INTEGRATION) return "preflight";
   assert.ok(env.GITHUB_RUN_ATTEMPT === "1" && env.GITHUB_ACTOR === "isravazquez" &&
     env.GITHUB_TRIGGERING_ACTOR === env.GITHUB_ACTOR &&
-    env.CONFIRM_INTEGRATION === `integrate:${sha}:${baseline}`);
-  return "integrate";
+    env.CONFIRM_INTEGRATION.startsWith(`deploy:${sha}:`) &&
+    /^[a-f0-9]{64}$/.test(env.CONFIRM_INTEGRATION.split(":")[2]) &&
+    env.CONFIRM_INTEGRATION.split(":").length === 3);
+  return "deploy";
 }
 
 export function preflight(env) {

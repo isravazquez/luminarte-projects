@@ -48,13 +48,14 @@ test("paquete Astro aislado: Wrangler local, recursos explícitos, sin secretos 
   try {
     cpSync("dist", `${root}/dist`, { recursive: true });
     const previous = { ...inventory, versions: [{ id: baseline, percentage: 100 }],
-      bindings: [{ type: "d1", name: "DB", id: validationDatabaseId }] };
+      bindings: [{ type: "d1", name: "DB", id: validationDatabaseId },
+        { type: "r2_bucket", name: "MEDIA_BUCKET", bucket_name: env.MEDIA_BUCKET_NAME }] };
     const target = { ...env, ...secrets };
     delete target.MEDIA_BUCKET_NAME;
     const stage = objects => prepare(`${root}/dist`, target,
       { ...previous, bucket: { ...inventory.bucket, objects } });
-    assert.throws(() => stage(1), /R2 no está vacío/);
-    const file = stage(0);
+    assert.throws(() => prepare(`${root}/dist`, target, { ...previous, bindings: previous.bindings.slice(0, 1) }));
+    const file = stage(1);
     assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), config);
     execFileSync(resolve("node_modules/.bin/wrangler"), ["deploy", "--dry-run", "--config",
       file, "--outdir", "package"], { cwd: root, stdio: "pipe",
@@ -136,12 +137,12 @@ test("dispatch: CI completa del mismo SHA, ejecución única y cierre de todas l
       VALIDATION_OPERATION: `${action}:42:${sha}:${version}` }));
   }
   const request = { ...env, GITHUB_ACTOR: "isravazquez", GITHUB_TRIGGERING_ACTOR: "isravazquez",
-    CONFIRM_INTEGRATION: `integrate:${sha}:${baseline}` };
-  assert.equal(intent(request), "integrate");
+    CONFIRM_INTEGRATION: `deploy:${sha}:${"a".repeat(64)}` };
+  assert.equal(intent(request), "deploy");
   assert.throws(() => preflight(request));
   for (const change of [{ GITHUB_ACTOR: "other" }, { GITHUB_TRIGGERING_ACTOR: "other" },
     { GITHUB_RUN_ATTEMPT: "2" }, { CONFIRM_INTEGRATION: `integrate:${sha}:${crypto.randomUUID()}` },
-    { CONFIRM_INTEGRATION: `integrate:${"c".repeat(40)}:${baseline}` }]) {
+    { CONFIRM_INTEGRATION: `deploy:${"c".repeat(40)}:${"a".repeat(64)}` }]) {
     assert.throws(() => intent({ ...request, ...change }));
   }
 });

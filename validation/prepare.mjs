@@ -3,14 +3,12 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { checkWorker, validationConfig } from "./config.mjs";
-import { baseline } from "./release.mjs";
 import { mediaBucket } from "../src/lib/storage/sign.ts";
 
 // Sólo prepara el paquete. El inventario de la ventana viene del operador,
 // separado de las variables de destino y sin secretos ni datos de usuarios.
 export function prepare(dist, env, inventory) {
-  checkWorker(inventory, env, baseline, true);
-  assert.equal(inventory.bucket.objects, 0, "R2 no está vacío");
+  checkWorker(inventory, env, inventory.versions[0]?.id, false);
   const files = readdirSync(dist, { recursive: true, withFileTypes: true });
   assert.ok(!files.some(f => f.isSymbolicLink() || /^(\.env|\.dev\.vars)|\.(pem|sql)$/.test(f.name)),
     "Artefacto inesperado en dist");
