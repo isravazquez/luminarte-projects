@@ -36,16 +36,31 @@ try {
   const versions = deployments[0].versions;
   assert.ok(versions.length === 1 && versions[0].percentage === 100);
   console.log("Versión Worker (huella)", hash(versions[0].version_id));
-  const [rows] = await api(`d1/database/${db}/query`, `SELECT substr(original_name,1,2) AS fixture,
+  const [summary] = await api(`d1/database/${db}/query`, `SELECT
+    (SELECT count(*) FROM d1_migrations WHERE name='0006_commercial_limits.sql') AS commercial,
+    (SELECT count(*) FROM projects) AS projects,
+    (SELECT count(*) FROM project_revisions WHERE state='published') AS published,
+    (SELECT count(*) FROM project_revisions WHERE state='historical') AS historical,
+    (SELECT count(*) FROM assets WHERE size_bytes=524288000 AND status='ready') AS ready500,
+    (SELECT count(*) FROM media_uploads WHERE size_bytes=524288000) AS reservations500,
+    (SELECT count(*) FROM media_gc) AS quarantine`);
+  assert.ok(summary.success);
+  const counts = summary.results[0];
+  console.log("Inventario:", JSON.stringify(counts));
+  const target = counts.commercial
+    ? `size_bytes=524288000 AND sha256='e62aac3287a0b635e7a89f9fb770f1269b6af0cd48462001416868fe0967c56e'`
+    : `original_name IN ('04-video-32MiB.mp4','05-FFmpeg-32MiB.mp4','07-FFmpeg-220MiB.mp4')
+       AND size_bytes IN (33554432,230686720)`;
+  const [rows] = await api(`d1/database/${db}/query`, `SELECT CASE WHEN size_bytes=524288000
+    THEN '08' ELSE substr(original_name,1,2) END AS fixture,
     final_key, created_at, updated_at,
     pending_key, size_bytes, mime_type, sha256, status, version, error, etag IS NOT NULL AS received,
     project_id, asset_id, EXISTS(SELECT 1 FROM assets a JOIN revision_assets m ON m.asset_id=a.id
       JOIN project_revisions r ON r.id=m.revision_id WHERE a.id=u.asset_id AND a.project_id=u.project_id
       AND a.status='ready' AND a.size_bytes=u.size_bytes AND a.sha256=u.sha256
       AND a.mime_type='video/mp4' AND r.state='draft') AS ready
-    FROM media_uploads u WHERE original_name IN ('04-video-32MiB.mp4','05-FFmpeg-32MiB.mp4',
-    '07-FFmpeg-220MiB.mp4','08-verificacion-500MiB.mp4') AND kind='video' AND method='multipart'
-    AND size_bytes IN (33554432,230686720,524288000) ORDER BY created_at DESC LIMIT 6`);
+    FROM media_uploads u WHERE ${target} AND kind='video' AND method='multipart'
+    ORDER BY created_at DESC LIMIT 6`);
   assert.ok(rows.success && rows.results.length);
   const latest = rows.results.find(row => row.fixture === "08");
   console.log("Reserva de 500 MiB presente:", !!latest);
