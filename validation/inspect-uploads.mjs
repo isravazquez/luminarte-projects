@@ -19,7 +19,8 @@ async function api(path, sql) {
   return data.result;
 }
 function inspect(key, head) {
-  assert.ok(/^pending\/[a-f0-9-]{36}$/.test(key));
+  assert.ok(/^pending\/[a-f0-9-]{36}$/.test(key) ||
+    (head && /^projects\/[a-f0-9-]{36}\/[a-f0-9-]{36}\.mp4$/.test(key)));
   const r = spawnSync("curl", ["-q", "-fsS", "--max-time", "60", "--aws-sigv4", "aws:amz:auto:s3",
     "--header", `x-amz-content-sha256: ${hash("")}`, "--config", "-", ...(head ? ["--head"] : []),
     `https://${account}.r2.cloudflarestorage.com/${mediaBucket}/${key}`], {
@@ -36,17 +37,30 @@ try {
   assert.ok(versions.length === 1 && versions[0].percentage === 100);
   console.log("Versión Worker (huella)", hash(versions[0].version_id));
   const [rows] = await api(`d1/database/${db}/query`, `SELECT substr(original_name,1,2) AS fixture,
+    final_key, created_at, updated_at,
     pending_key, size_bytes, mime_type, sha256, status, version, error, etag IS NOT NULL AS received,
     project_id, asset_id, EXISTS(SELECT 1 FROM assets a JOIN revision_assets m ON m.asset_id=a.id
       JOIN project_revisions r ON r.id=m.revision_id WHERE a.id=u.asset_id AND a.project_id=u.project_id
       AND a.status='ready' AND a.size_bytes=u.size_bytes AND a.sha256=u.sha256
       AND a.mime_type='video/mp4' AND r.state='draft') AS ready
     FROM media_uploads u WHERE original_name IN ('04-video-32MiB.mp4','05-FFmpeg-32MiB.mp4',
-    '07-FFmpeg-220MiB.mp4') AND kind='video' AND method='multipart'
-    AND size_bytes IN (33554432,230686720) ORDER BY created_at DESC LIMIT 6`);
+    '07-FFmpeg-220MiB.mp4','08-verificacion-500MiB.mp4') AND kind='video' AND method='multipart'
+    AND size_bytes IN (33554432,230686720,524288000) ORDER BY created_at DESC LIMIT 6`);
   assert.ok(rows.success && rows.results.length);
-  for (const row of rows.results) {
+  const latest = rows.results.find(row => row.fixture === "08");
+  console.log("Reserva de 500 MiB presente:", !!latest);
+  for (const row of latest ? [latest] : rows.results) {
     console.log(`Fixture ${row.fixture}: ${row.status} v${row.version}, recepción=${row.received}`);
+    if (row === latest) {
+      console.log("Ventana UTC", ...[row.created_at, row.updated_at].map(t => new Date(t * 1000).toISOString()));
+      assert.ok(row.size_bytes === 524288000 && row.mime_type === "video/mp4" &&
+        row.sha256 === "e62aac3287a0b635e7a89f9fb770f1269b6af0cd48462001416868fe0967c56e");
+      assert.ok(row.status === "committed" && row.ready && row.received);
+      assert.equal(row.final_key, `projects/${row.project_id}/${row.asset_id}.mp4`);
+      const headers = inspect(row.final_key, true).toString();
+      assert.ok(/^content-length:\s*524288000\s*$/im.test(headers) && /^content-type:\s*video\/mp4\s*$/im.test(headers));
+      console.log("OK · HEAD R2 final 500 MiB, MP4, digest original confirmado en D1");
+    }
     if (row.status === "committed" && row.ready) {
       assert.ok([row.project_id, row.asset_id].every(value => /^[a-f0-9-]{36}$/.test(value)));
       const r = await fetch(`${origin}/media/private/${row.project_id}/${row.asset_id}.mp4`,
