@@ -97,7 +97,7 @@ function failure(res, status) {
 const types = { ".js": "text/javascript", ".wasm": "application/wasm", ".css": "text/css", ".woff2": "font/woff2", ".mp4": "video/mp4", ".glb": "model/gltf-binary",
   ".woff": "font/woff", ".avif": "image/avif", ".png": "image/png", ".webp": "image/webp" };
 
-export async function serve({ mf, db, google, origin, gate, claims, staff }) {
+export async function serve({ mf, db, google, origin, claims, staff }) {
   await seed(db);
   const bucket = await mf.getR2Bucket("MEDIA_BUCKET");
   const tickets = new Map();
@@ -173,13 +173,7 @@ export async function serve({ mf, db, google, origin, gate, claims, staff }) {
           ...(editorial || media || maintenance ? { "x-editor-user": req.headers["x-editor-user"] ?? "" } : {}) },
       });
       const cookies = response => response.headers.getSetCookie().map(c => c.split(";")[0]).join("; ");
-      let cookie = req.headers.cookie || "";
-      if (path === "/login" && !post) {
-        const ticket = await send("/login", "", `gate=${gate}`);
-        if (ticket.status !== 303) return failure(res, ticket.status);
-        res.setHeader("Set-Cookie", ticket.headers.getSetCookie());
-        cookie = cookies(ticket);
-      }
+      const cookie = req.headers.cookie || "";
       let payload = "";
       if (command) {
         req.setEncoding("utf8");

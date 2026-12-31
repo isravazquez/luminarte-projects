@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mediaBucket, signPut } from "../src/lib/storage/sign.ts";
-import { application, checkWorker, cors, origin, runtimeSecrets, worker } from "./config.mjs";
+import { application, checkWorker, corsFor, runtimeSecrets, worker } from "./config.mjs";
 import { prepare } from "./prepare.mjs";
 import { baseline, intent } from "./release.mjs";
 import { current, definitions, legacy, schema } from "./upgrade.mjs";
@@ -56,17 +56,15 @@ async function inventory() {
   const { bindings } = await api(`${script}/settings`);
   const { deployments } = await api(`${script}/deployments`);
   const versions = deployments[0].versions.map(v => ({ id: v.version_id, percentage: v.percentage }));
-  const state = { account, worker, bindings, versions, databases: [info] };
+  const origin = bindings.find(b => b.type === "plain_text" && b.name === "AUTH_ORIGIN")?.text;
+  corsFor(origin);
+  const state = { account, worker, bindings, versions, databases: [info], origin };
   checkWorker(state, env, versions[0].id, false);
   assert.notEqual(versions[0].id, baseline);
   const has = (type, name, value) => bindings.some(b => b.type === type && b.name === name &&
     (value === undefined || b.text === value));
-  for (const [type, name, value] of [["assets", "ASSETS"], ["plain_text", "GOOGLE_CLIENT_ID", env.GOOGLE_CLIENT_ID],
-    ["plain_text", "VALIDATION_ORIGIN", origin]]) {
+  for (const [type, name, value] of [["assets", "ASSETS"], ["plain_text", "GOOGLE_CLIENT_ID", env.GOOGLE_CLIENT_ID]]) {
     if (!has(type, name, value)) throw new Error(`Binding ${name}`);
-  }
-  for (const key of ["VALIDATION_GATE", "VALIDATION_AUTH_SECRET", "GOOGLE_CLIENT_SECRET"]) {
-    assert.ok(has("secret_text", key));
   }
   for (const key of Object.keys(runtimeSecrets(env))) assert.ok(has("secret_text", key));
   assert.ok(has("plain_text", "AUTH_ORIGIN", origin) && has("plain_text", "MEDIA_BUCKET_NAME", mediaBucket));
@@ -74,7 +72,8 @@ async function inventory() {
 }
 
 // El operador confirma Standard y acceso privado. S3 sólo consulta este bucket.
-async function storage(secrets) {
+async function storage(secrets, origin) {
+  const cors = corsFor(origin);
   const endpoint = `https://${account}.r2.cloudflarestorage.com`;
   const access = secrets.MEDIA_ACCESS_ID, secret = secrets.MEDIA_ACCESS_SECRET;
   assert.ok(/^[a-zA-Z0-9]+$/.test(access) && /^[a-zA-Z0-9+/=_-]+$/.test(secret));
@@ -84,6 +83,7 @@ async function storage(secrets) {
     input: `user = "${access}:${secret}"\n`, encoding: "utf8", env: { PATH: env.PATH },
   });
   assert.ok(list.status === 0 && /<KeyCount>[01]<\/KeyCount>/.test(list.stdout));
+  console.log("R2 sin objetos:", list.stdout.includes("<KeyCount>0</KeyCount>"));
   const put = signPut({ endpoint, bucket: mediaBucket, access, secret }, `pending/${randomUUID()}`,
     "image/png", 1, Math.floor(Date.now() / 1000) + 60);
   const res = await fetch(put.url, { ...options(), method: "OPTIONS", headers: {
@@ -113,6 +113,36 @@ async function tip() {
   assert.ok(res.ok && (await res.json()).object.sha === env.GITHUB_SHA);
 }
 
+async function smoke(origin) {
+  const media = `/media/private/${randomUUID()}/${randomUUID()}.mp4`;
+  for (const [path, status] of [["/login", 200], ["/admin/projects", 303], ["/admin/users", 303],
+    ["/api/auth/session", 401], [media, 401], ["/preview/ar-lit", 404], ["/preview/ar-plain", 404]]) {
+    const res = await fetch(origin + path, { ...options(), redirect: "manual",
+      headers: path === media ? { Range: "bytes=0-7" } : {} });
+    assert.ok(res.status === status && res.headers.get("cache-control")?.includes("no-store"));
+    if (status === 303) assert.equal(res.headers.get("location"), "/login");
+    if (path === "/login") {
+      const html = await res.text();
+      assert.ok(html.includes('action="/api/auth/sign-in/social"') && !html.includes('type="password"'));
+    } else await res.body?.cancel();
+  }
+}
+
+// Solo la transición desde la versión con clave aprobada. No modificar otros secretos.
+async function retireGate(state) {
+  for (const name of ["AUTH_GATE", "VALIDATION_GATE"]) {
+    if (!state.bindings.some(b => b.type === "secret_text" && b.name === name)) continue;
+    const active = await inventory();
+    assert.equal(active.versions[0].id, state.versions[0].id);
+    const result = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/${script}/secrets/${name}`,
+      { ...options(), method: "DELETE", headers: { Authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}` } });
+    assert.ok(result.ok && (await result.json()).success);
+    state = await inventory();
+    assert.ok(!state.bindings.some(b => b.name === name));
+  }
+  return state;
+}
+
 let phase = "autorización";
 try {
   const action = intent(env);
@@ -134,7 +164,7 @@ try {
   phase = "origen D1";
   await database(migrate ? current.slice(0, -1) : current);
   phase = "R2 privado y preflight CORS";
-  state.bucket = await storage(secrets);
+  state.bucket = await storage(secrets, state.origin);
   phase = "paquete integrado";
   prepare("dist", env, state);
   wrangler("deploy", "--keep-vars", "--dry-run");
@@ -158,14 +188,20 @@ try {
     phase = "publicación integrada";
     wrangler("deploy", "--keep-vars");
     phase = "verificación del Worker publicado";
-    const next = digest((await inventory()).versions[0].id);
-    assert.notEqual(next, version);
-    console.log("Nueva versión Worker (huella)", next);
-    for (const [path, status] of [["/admin/projects", 303], ["/preview/ar-lit", 404], ["/preview/ar-plain", 404]]) {
-      const res = await fetch(origin + path, { ...options(), redirect: "manual" });
-      assert.ok(res.status === status && res.headers.get("cache-control")?.includes("no-store"));
-      if (status === 303) assert.equal(res.headers.get("location"), "/login");
+    let active = await inventory();
+    assert.notEqual(digest(active.versions[0].id), version);
+    assert.equal(active.origin, state.origin);
+    await smoke(active.origin);
+    if (version === "546f0938f9de97f7dd4a110889f8f74e005ebfcc1e7b72fe494779eb48691d67") {
+      phase = "retirada de las claves experimentales";
+      active = await retireGate(active);
+      assert.equal(active.origin, state.origin);
+      await smoke(active.origin);
+      const [counts] = await read(`SELECT (SELECT count(*) FROM projects) AS projects,
+        (SELECT count(*) FROM assets) AS assets, (SELECT count(*) FROM active_google WHERE role='admin') AS admins`);
+      console.log("Acceso Google y denegación anónima OK; inventario", counts);
     }
+    console.log("Nueva versión Worker (huella)", digest(active.versions[0].id));
     console.log("OK · actualización y despliegue integrados");
   }
 } catch (error) {

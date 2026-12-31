@@ -1,6 +1,5 @@
 import type { APIRoute } from "astro";
 import { env } from "cloudflare:workers";
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { editProject, EditorialError } from "../db/editorial";
 import { authorizedSession, createAuth } from "./options";
 import { editorialCommand, manageUser, userCommand } from "./commands";
@@ -10,7 +9,6 @@ import { reconcile } from "../storage/maintenance";
 // Opcionales para que las propuestas públicas funcionen sin configurar identidad.
 type Bindings = MediaBindings & {
   AUTH_ORIGIN?: string;
-  AUTH_GATE?: string;
   BETTER_AUTH_SECRET?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
@@ -31,8 +29,6 @@ const privateHeaders = {
 };
 const empty = (status = 404) => new Response(null, { status, headers: privateHeaders });
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: privateHeaders });
-const equal = (a: string, b: string) => Buffer.byteLength(a) === Buffer.byteLength(b) &&
-  timingSafeEqual(Buffer.from(a), Buffer.from(b));
 export function panelHeaders(headers: Headers, mediaOrigin?: string) {
   const nonce = crypto.randomUUID();
   for (const [key, value] of Object.entries(privateHeaders)) headers.set(key, value);
@@ -45,11 +41,11 @@ export function panelHeaders(headers: Headers, mediaOrigin?: string) {
 }
 
 function configuration(url: URL, bindings: Bindings & { DB: D1Database }) {
-  const { AUTH_ORIGIN: origin, AUTH_GATE: gate, BETTER_AUTH_SECRET: secret,
+  const { AUTH_ORIGIN: origin, BETTER_AUTH_SECRET: secret,
     GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = bindings;
-  if (url.protocol !== "https:" || url.origin !== origin || !gate || !secret || gate === secret ||
-      gate.length < 32 || secret.length < 32 || !clientId || !clientSecret) return null;
-  return { origin, gate, secret, clientId, clientSecret };
+  if (url.protocol !== "https:" || url.origin !== origin || !secret ||
+      secret.length < 32 || !clientId || !clientSecret) return null;
+  return { origin, secret, clientId, clientSecret };
 }
 
 export async function panelSession(request: Request) {
@@ -69,11 +65,11 @@ async function handle(request: Request, bindings: Bindings & { DB: D1Database })
   const url = new URL(request.url);
   const config = configuration(url, bindings);
   if (!config) return empty();
-  const { origin, gate, secret, clientId, clientSecret } = config;
+  const { origin, secret, clientId, clientSecret } = config;
   const path = url.pathname;
   const post = request.method === "POST";
-  if ((url.search && path !== callback) || (path === "/login" ? !post && request.method !== "GET" :
-        routes.get(path) !== request.method)) return empty();
+  if (path === "/login") return !url.search && request.method === "GET" ? "google" as const : empty();
+  if ((url.search && path !== callback) || routes.get(path) !== request.method) return empty();
 
   const command = path === "/api/users" || path === "/api/editorial" || path === "/api/media/uploads" ||
     path === "/api/media/maintenance";
@@ -86,24 +82,6 @@ async function handle(request: Request, bindings: Bindings & { DB: D1Database })
     (command ? 131072 : 256)) return empty(413);
 
   const headers = new Headers(privateHeaders);
-  // Puerta temporal de E1 para el flujo de acceso. No sustituye la sesión ni concede permisos.
-  const now = Math.floor(Date.now() / 1000);
-  const sign = (expires: string) => createHmac("sha256", gate).update(`validation:${origin}:${expires}`).digest("hex");
-  if (path === "/login" && post) {
-    const input = new URLSearchParams(await request.text());
-    if (!equal(input.get("gate") ?? "", gate)) return empty();
-    const expires = String(now + 900);
-    headers.set("Set-Cookie", `__Host-validation=${expires}.${sign(expires)}; Path=/; Max-Age=900; Secure; HttpOnly; SameSite=Lax`);
-    headers.set("Location", "/login");
-    return new Response(null, { status: 303, headers });
-  }
-  if (path === "/login" || path === start || path === callback) {
-    const ticket = request.headers.get("cookie")?.match(/(?:^|;\s*)__Host-validation=(\d{10})\.([a-f0-9]{64})(?:;|$)/);
-    if (!ticket || +ticket[1] <= now || +ticket[1] > now + 900 || !equal(sign(ticket[1]), ticket[2])) {
-      return path === "/login" ? "gate" as const : empty();
-    }
-    if (path === "/login") return "google" as const;
-  }
   if (path === callback) {
     const q = url.searchParams;
     const allowed = ["state", "code", "error", "error_description", "scope", "authuser", "prompt", "hd", "iss"];
@@ -170,7 +148,6 @@ async function handle(request: Request, bindings: Bindings & { DB: D1Database })
   } else {
     if (!result.ok || await auth.api.getSession({ headers: request.headers })) return empty(503);
     headers.set("Location", "/login");
-    headers.append("Set-Cookie", "__Host-validation=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax");
   }
   for (const value of result.headers.getSetCookie()) headers.append("Set-Cookie", value);
   return new Response(null, { status: 303, headers });

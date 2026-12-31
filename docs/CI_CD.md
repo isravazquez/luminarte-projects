@@ -1,4 +1,4 @@
-# Intervención integrada en `workers.dev`
+# Publicación del Worker de Projects
 
 El push a `refactor/cloudflare` ejecuta sólo CI. `cloudflare-deploy.yml` necesita
 `workflow_dispatch` en esa rama y `initialize_d1=false`. Dejar `confirmation`
@@ -29,16 +29,9 @@ No se vuelven a suministrar los secretos en actualizaciones del Worker.
 `0006` ya está aplicada. Conservar las diez entradas del historial y dejar
 `commercial_app_sha` vacío. No ejecutar de nuevo la migración ni el puente inicial.
 
-`AUTH_GATE` filtra el inicio y el retorno de Google, no autoriza el panel. Para
-retirarla tras aprobación, quitar juntos formulario, POST de clave, ticket y
-requisitos del Worker, preflight y simulador. No quitar `BETTER_AUTH_SECRET`.
-Conservar el secreto anterior hasta validar acceso y reversión. Probar en
-`workers.dev` sin ticket: acceso del administrador y segundo inicio, rechazo
-sin invitación, estado OAuth inválido/repetido, origen ajeno, 429, revocación
-y 401 para medios privados. Mantener PKCE, origen HTTPS exacto, Google con
-correo verificado, invitación individual, `hd` firmado para el primer vínculo
-Workspace y autorización por sujeto activo y rol en D1. Sin la puerta, los
-inicios anónimos consumen cuota de D1: vigilar 429 y escrituras de autenticación.
+Acceso exclusivamente con Google, invitación individual y sujeto activo en
+D1. Conservar `BETTER_AUTH_SECRET`. La versión de reversión debe admitir
+el acceso sin la clave experimental.
 
 La [migración inicial](PHASE_7H_4.md) ya terminó. El workflow actual no puede
 importar SQL. El titular autoriza una ejecución nueva, sin reintentos, con
@@ -64,21 +57,17 @@ inspección contra la base vacía.
    `https://projects.luminarte.mx/api/auth/callback/google` sin quitar aún el
    anterior. Permitir el nuevo origen HTTPS exacto en CORS de R2 junto al
    anterior, manteniendo PUT, cabeceras y exposición de ETag. Bucket privado.
-3. Preparar la configuración y preflight de producción: separar origen activo
-   y destino, actualizar `validation/config.mjs`, `validation/cors.json`,
-   `validation/intervention.mjs`, pruebas y `AUTH_ORIGIN`. El flujo actual
-   exige `workers.dev`: no usarlo sin adaptar. Verificar OPTIONS y conservar
-   bindings, secretos y un único Worker. No cambiar `main`.
-4. Solo tras aprobación, retirar el CNAME de Vercel de **ese host** y asociar
+3. Solo tras aprobación, retirar el CNAME de Vercel de **ese host** y asociar
    [Custom Domain](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)
    al Worker existente. No admite un CNAME simultáneo. Esperar DNS y TLS
-   válidos; activar el origen nuevo, sin caché forzada en rutas dinámicas.
-5. Validar Google, sesión y cierre; proyecto de control autorizado, subida y
-   lectura Range privada (401 anónimo), publicación, URL/QR, canonical,
-   `noindex`, medios públicos y despublicación. Resolver el destino del
-   control antes de abrir operación. Si todo pasa, cerrar el acceso alterno
-   `workers.dev`, retirar su callback y CORS y comprobar que no se reactivan
-   al desplegar. Solo entonces evaluar la retirada separada de Vercel y Strapi.
+   válidos, sin caché forzada en rutas dinámicas.
+4. En el Worker, cambiar solo `AUTH_ORIGIN` a `https://projects.luminarte.mx`
+   y guardar/desplegar. El preflight lee ese binding, solo admite los dos
+   orígenes previstos y verifica OPTIONS para el activo. El próximo despliegue
+   en el dominio definitivo mantiene `workers_dev: false`.
+5. Validar Google, sesión, panel y cierre en el nuevo origen. Comprobar el
+   preflight, desactivar `workers.dev` y quitar su callback y origen CORS.
+   Solo entonces evaluar la retirada separada de Vercel y Strapi.
 6. Si falla TLS, acceso o publicación, mantener la pausa, desvincular el
    dominio del Worker y restituir el CNAME original y la configuración anterior
    del Worker, OAuth y CORS. Verificar ambos destinos. No restaurar ni vaciar

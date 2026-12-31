@@ -106,7 +106,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          VALIDATION_GATE: ${{ secrets.VALIDATION_GATE }}
           VALIDATION_AUTH_SECRET: ${{ secrets.VALIDATION_AUTH_SECRET }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           MEDIA_ACCESS_ID: ${{ secrets.MEDIA_ACCESS_ID }}

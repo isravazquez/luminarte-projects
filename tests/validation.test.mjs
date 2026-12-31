@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import test from "node:test";
 import { validationDatabaseId } from "../experiments/cloudflare-poc/validation/preflight.mjs";
 import { mediaOrigin, signPut } from "../src/lib/storage/sign.ts";
-import { application, checkWorker, cors, origin, runtimeSecrets, validationConfig, worker } from "../validation/config.mjs";
+import { application, checkWorker, cors, corsFor, origin, production, runtimeSecrets, validationConfig, worker } from "../validation/config.mjs";
 import { baseline, intent, preflight } from "../validation/release.mjs";
 import { prepare } from "../validation/prepare.mjs";
 import { recoveryPoint } from "../validation/time-travel.mjs";
@@ -29,14 +29,15 @@ const inventory = {
 };
 
 test("paquete Astro aislado: Wrangler local, recursos explícitos, sin secretos ni simuladores", () => {
-  const secrets = Object.fromEntries(["VALIDATION_GATE", "VALIDATION_AUTH_SECRET", "GOOGLE_CLIENT_SECRET",
+  const secrets = Object.fromEntries(["VALIDATION_AUTH_SECRET", "GOOGLE_CLIENT_SECRET",
     "MEDIA_ACCESS_ID", "MEDIA_ACCESS_SECRET"].map(key => [key, crypto.randomUUID()]));
   const bindings = runtimeSecrets(secrets);
-  assert.ok(bindings.AUTH_GATE === secrets.VALIDATION_GATE && bindings.BETTER_AUTH_SECRET === secrets.VALIDATION_AUTH_SECRET);
-  assert.throws(() => runtimeSecrets({ ...secrets, VALIDATION_GATE: secrets.VALIDATION_AUTH_SECRET }));
+  assert.equal(bindings.BETTER_AUTH_SECRET, secrets.VALIDATION_AUTH_SECRET);
+  assert.throws(() => runtimeSecrets({ ...secrets, VALIDATION_AUTH_SECRET: "short" }));
   for (const key of Object.keys(secrets)) assert.throws(() => runtimeSecrets({ ...secrets, [key]: "" }));
   const config = validationConfig(build, { ...env, ...secrets }, inventory);
   assert.equal(config.vars.AUTH_ORIGIN, "https://luminarte-projects.luminarte.workers.dev");
+  assert.equal(config.workers_dev, true);
   assert.equal(config.keep_vars, true);
   assert.equal(config.d1_databases[0].database_id, validationDatabaseId);
   assert.equal(config.d1_databases[0].database_name, application);
@@ -76,6 +77,18 @@ test("paquete Astro aislado: Wrangler local, recursos explícitos, sin secretos 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("dominio definitivo: conservar solo el origen activo y su CORS", () => {
+  const target = { ...inventory, origin: production };
+  assert.throws(() => validationConfig(build, env, target));
+  assert.throws(() => corsFor(`${production}.invalid`));
+  const rule = corsFor(production);
+  assert.deepEqual(rule.allowed.origins, ["https://projects.luminarte.mx"]);
+  const config = validationConfig(build, env, { ...target, bucket: { ...target.bucket, cors: [rule] } });
+  assert.equal(config.vars.AUTH_ORIGIN, production);
+  assert.equal(config.workers_dev, false);
+  assert.equal(config.routes, undefined);
 });
 
 test("D1 y R2: excluir terceros, destinos ambiguos y políticas abiertas", () => {

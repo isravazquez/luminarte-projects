@@ -19,7 +19,6 @@ assert.ok(!(interactive && transitioning));
 const panel = interactive ? await import("./panel/local.mjs") : null;
 const google = provider(origin);
 const secret = () => randomBytes(32).toString("hex");
-const gate = secret();
 const server = resolve("dist/server");
 const config = JSON.parse(readFileSync(`${server}/wrangler.json`, "utf8"));
 assert.equal(config.observability.redact_query_string, true);
@@ -57,31 +56,32 @@ async function exercise(mf, db) {
   for (const path of ["/admin", listing]) {
     assert.equal((await check(303, path)).headers.get("location"), "/login");
   }
-  await check(404, start, "", "");
-  await check(404, "/login", "", "gate=wrong");
-  const ticket = cookies(await check(303, "/login", "", `gate=${gate}`));
-  assert.ok((await (await check(200, "/login", ticket)).text()).includes("Continuar con Google"));
+  await check(404, "/login", "", "");
+  const page = await check(200, "/login");
+  assert.ok(!page.headers.has("set-cookie"));
+  const html = await page.text();
+  assert.ok(html.includes("Continuar con Google") && !html.includes('type="password"'));
   // Astro rechaza el formulario antes de entrar al handler y aplicar sus cabeceras.
-  const crossSite = await send(start, ticket, "", { "sec-fetch-site": "cross-site" });
+  const crossSite = await send(start, "", "", { "sec-fetch-site": "cross-site" });
   assert.equal(crossSite.status, 403);
   assert.ok(!crossSite.headers.has("set-cookie") && !crossSite.headers.has("location"));
-  await check(400, start, ticket, "requestSignUp=true");
-  await check(400, start, ticket, "provider=github");
+  await check(400, start, "", "requestSignUp=true");
+  await check(400, start, "", "provider=github");
   for (const action of ["sign-up/email", "sign-in/email", "link-social", "reset-password", "update-user"]) {
-    await check(404, `/api/auth/${action}`, ticket, "");
+    await check(404, `/api/auth/${action}`, "", "");
   }
-  await check(400, `${callback}?state=x&state=y&code=z`, ticket);
-  await check(400, `${callback}?state=x&code=z&iss=wrong`, ticket);
+  await check(400, `${callback}?state=x&state=y&code=z`);
+  await check(400, `${callback}?state=x&code=z&iss=wrong`);
   async function begin(claims = {}, invalid = false) {
     ip++;
-    const response = await check(303, start, ticket, "");
+    const response = await check(303, start, "", "");
     const url = new URL(response.headers.get("location"));
     assert.ok(url.origin === "https://accounts.google.com");
     const q = url.searchParams;
     assert.ok(q.get("redirect_uri") === origin + callback && q.get("state") && q.get("code_challenge"));
     assert.equal(q.get("code_challenge_method"), "S256");
     assert.deepEqual(q.get("scope").split(" ").sort(), ["email", "openid", "profile"]);
-    return [`${callback}?code=${google.issue(q, claims, invalid)}&state=${q.get("state")}`, `${ticket}; ${cookies(response)}`];
+    return [`${callback}?code=${google.issue(q, claims, invalid)}&state=${q.get("state")}`, cookies(response)];
   }
   const signed = response => {
     assert.ok(response.headers.get("location") === origin + listing);
@@ -126,7 +126,7 @@ async function exercise(mf, db) {
   await run(`INSERT INTO user(id,name,email,role,status) VALUES (?,'Test','synthetic.admin@gmail.com','admin','pending')`, id);
   const [path, state] = await begin();
   await check(403, path.replace("state=", "state=x"), state);
-  await check(403, path, ticket);
+  await check(403, path);
   for (const claims of [{ email_verified: false }, { iss: "wrong" }, { exp: 1 }, { aud: "wrong" },
     { azp: "other" }, { sub: "" }, { email: "another@gmail.com" }]) await check(403, ...await begin(claims));
   await check(403, ...await begin({}, true));
@@ -499,8 +499,8 @@ async function exercise(mf, db) {
   assert.equal(await db.prepare(`SELECT count(*) n FROM account WHERE password IS NOT NULL OR
     access_token IS NOT NULL OR refresh_token IS NOT NULL OR id_token IS NOT NULL OR provider_id!='google'`).first("n"), 0);
   ip++;
-  for (let i = 0; i < 5; i++) await check(303, start, ticket, "");
-  await check(429, start, ticket, "");
+  for (let i = 0; i < 5; i++) await check(303, start, "", "");
+  await check(429, start, "", "");
   assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results, []);
   console.log("OK · revocación, reactivación, último admin concurrente, logout, expiración y límite persistente");
   // Fallo real de lectura en D1 desechable, sin reservar un slug especial en producción.
@@ -524,7 +524,7 @@ try {
     cf: false, resourcePersistencePath: resolve(root, "v3"),
     d1Databases: { DB: config.d1_databases.find(b => b.binding === "DB").database_id },
     r2Buckets: { MEDIA_BUCKET: "synthetic" },
-    bindings: { ...google.bindings, AUTH_ORIGIN: origin, AUTH_GATE: gate, BETTER_AUTH_SECRET: secret(),
+    bindings: { ...google.bindings, AUTH_ORIGIN: origin, BETTER_AUTH_SECRET: secret(),
       MEDIA_ACCOUNT_ID: transitioning ? "" : account, MEDIA_S3_ENDPOINT: endpoint, MEDIA_BUCKET_NAME: mediaBucket,
       MEDIA_ACCESS_ID: secret(), MEDIA_ACCESS_SECRET: secret(),
       MEDIA_ORIGIN: panel?.local ?? "https://media.example.invalid" },
@@ -533,7 +533,7 @@ try {
   try {
     const db = await mf.getD1Database("DB");
     if (panel) {
-      await panel.serve({ mf, db, google, origin, gate, staff, claims: process.argv.includes("--employee") ? staff : {} });
+      await panel.serve({ mf, db, google, origin, staff, claims: process.argv.includes("--employee") ? staff : {} });
     } else await exercise(mf, db);
   } finally {
     await mf.dispose();

@@ -5,20 +5,25 @@ import { mediaBucket } from "../src/lib/storage/sign.ts";
 
 export const worker = "luminarte-projects";
 export const origin = `https://${worker}.luminarte.workers.dev`;
+export const production = "https://projects.luminarte.mx";
 export const application = "luminarte-projects-db";
 export const cors = corsPolicy.rules[0];
 assert.equal(corsPolicy.rules.length, 1);
 
+export function corsFor(site) {
+  assert.ok(site === origin || site === production, "Origen no autorizado");
+  return { ...cors, allowed: { ...cors.allowed, origins: [site] } };
+}
+
 // Sólo en memoria al preparar el runtime; nunca incluirlos en el paquete de Astro.
 export function runtimeSecrets(env) {
   const mapped = {
-    AUTH_GATE: env.VALIDATION_GATE, BETTER_AUTH_SECRET: env.VALIDATION_AUTH_SECRET,
+    BETTER_AUTH_SECRET: env.VALIDATION_AUTH_SECRET,
     GOOGLE_CLIENT_SECRET: env.GOOGLE_CLIENT_SECRET,
     MEDIA_ACCESS_ID: env.MEDIA_ACCESS_ID, MEDIA_ACCESS_SECRET: env.MEDIA_ACCESS_SECRET,
   };
   assert.ok(Object.values(mapped).every(value => typeof value === "string" && value.trim()));
-  assert.ok(mapped.AUTH_GATE.length >= 32 && mapped.BETTER_AUTH_SECRET.length >= 32 &&
-    mapped.AUTH_GATE !== mapped.BETTER_AUTH_SECRET);
+  assert.ok(mapped.BETTER_AUTH_SECRET.length >= 32);
   return mapped;
 }
 
@@ -47,7 +52,8 @@ export function validationConfig(build, env, inventory) {
   checkTargets(env, inventory);
   assert.ok(env.MEDIA_BUCKET_NAME === mediaBucket && inventory.bucket.name === mediaBucket &&
     inventory.bucket.public === false && inventory.bucket.storageClass === "Standard");
-  assert.deepEqual(inventory.bucket.cors, [cors]);
+  const site = inventory.origin ?? origin;
+  assert.deepEqual(inventory.bucket.cors, [corsFor(site)]);
   assert.ok(/^[\w-]+\.apps\.googleusercontent\.com$/.test(env.GOOGLE_CLIENT_ID));
   assert.equal(build.name, "luminarte-projects-local");
   assert.equal(build.main, "entry.mjs");
@@ -65,13 +71,13 @@ export function validationConfig(build, env, inventory) {
   return {
     name: worker, account_id: account, main: build.main, no_bundle: true, rules: build.rules,
     compatibility_date: build.compatibility_date, compatibility_flags: build.compatibility_flags,
-    assets: build.assets, workers_dev: true, preview_urls: false, keep_vars: true,
+    assets: build.assets, workers_dev: site === origin, preview_urls: false, keep_vars: true,
     observability: { enabled: false, redact_query_string: true },
     d1_databases: [{ binding: "DB", database_name: application, database_id: validationDatabaseId,
       migrations_dir: "../../migrations" }],
     r2_buckets: [{ binding: "MEDIA_BUCKET", bucket_name: mediaBucket }],
     vars: {
-      AUTH_ORIGIN: origin, GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID,
+      AUTH_ORIGIN: site, GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID,
       MEDIA_ACCOUNT_ID: account, MEDIA_S3_ENDPOINT: `https://${account}.r2.cloudflarestorage.com`,
       MEDIA_BUCKET_NAME: mediaBucket,
     },
