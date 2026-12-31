@@ -92,10 +92,10 @@ export async function receive(db: D1Database, actor: Actor, bucket: R2Bucket, id
     }
   }
   if (!object) throw new Error("media:missing");
-  return record(db, actor, row, object, completed);
+  return record(db, actor, row, object, completed ? bucket : undefined);
 }
 
-async function record(db: D1Database, actor: Actor, row: Pending, object: R2Object, completed = false) {
+async function record(db: D1Database, actor: Actor, row: Pending, object: R2Object, bucket?: R2Bucket) {
   const id = row.id;
   if (object.size !== row.size_bytes || object.httpMetadata?.contentType !== row.mime_type ||
     (row.etag && row.etag !== object.etag)) {
@@ -106,7 +106,7 @@ async function record(db: D1Database, actor: Actor, row: Pending, object: R2Obje
       row.etag && row.etag !== value.etag && "etag",
     ].filter(Boolean).join("+") || "ok";
     let reason = `head:${fields(object)}`;
-    if (completed) {
+    if (bucket) {
       const stored = await bucket.head(row.pending_key).catch(() => null);
       reason = `complete:${fields(object)},head:${stored ? fields(stored) : "missing"}`;
     }

@@ -53,7 +53,8 @@ async function post<T>(user: string, body: unknown, signal: AbortSignal): Promis
   }).catch(() => { signal.throwIfAborted(); throw new TransferError(0); });
   if (!response.ok) {
     const info = response.status === 422 ? await response.json().catch(() => null) : null;
-    throw new TransferError(response.status, info?.code === "format");
+    throw new TransferError(response.status,
+      !!info && typeof info === "object" && "code" in info && info.code === "format");
   }
   return response.json();
 }

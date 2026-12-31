@@ -183,6 +183,20 @@ try {
   await sign(bad.id, [1]);
   await bucket.put(`pending/${bad.id}`, "wrong");
   await assert.rejects(finish(bad.id), /mismatch/);
+  const [probe] = await reserve(db, actor, uuid(), input([32 * MiB]));
+  await sign(probe.id, [1, 2, 3, 4]);
+  const metadata = { size: 32 * MiB, etag: "example", httpMetadata: { contentType: "video/mp4" } };
+  let completed = false;
+  const probeStore = {
+    head: async () => completed ? metadata : null,
+    resumeMultipartUpload: () => ({ complete: async () => {
+      completed = true;
+      return { ...metadata, httpMetadata: {} };
+    } }),
+  };
+  await assert.rejects(receive(db, actor, probeStore, probe.id, parts), /mismatch/);
+  assert.equal(await db.prepare("SELECT error FROM media_uploads WHERE id=?").bind(probe.id).first("error"),
+    "complete:no_mime,head:ok");
   const expired = uuid();
   const dangling = await bucket.createMultipartUpload(`pending/${expired}`);
   await db.prepare(`INSERT INTO media_uploads(id,operation_id,slot,user_id,project_id,mode,base,intent,asset_id,
