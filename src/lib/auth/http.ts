@@ -5,6 +5,7 @@ import { editProject, EditorialError } from "../db/editorial";
 import { authorizedSession, createAuth } from "./options";
 import { editorialCommand, manageUser, userCommand } from "./commands";
 import { mediaCommand, type MediaBindings } from "../storage/http";
+import { reconcile } from "../storage/maintenance";
 
 // Opcionales para que las propuestas públicas funcionen sin configurar identidad.
 type Bindings = MediaBindings & {
@@ -22,7 +23,7 @@ const session = "/api/auth/session";
 const routes = new Map([
   [start, "POST"], [logout, "POST"], [callback, "GET"], [session, "GET"],
   ["/api/users", "POST"], ["/api/editorial", "POST"],
-  ["/api/media/uploads", "POST"],
+  ["/api/media/uploads", "POST"], ["/api/media/maintenance", "POST"],
 ]);
 const privateHeaders = {
   "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow",
@@ -74,13 +75,15 @@ async function handle(request: Request, bindings: Bindings & { DB: D1Database })
   if ((url.search && path !== callback) || (path === "/login" ? !post && request.method !== "GET" :
         routes.get(path) !== request.method)) return empty();
 
-  const command = path === "/api/users" || path === "/api/editorial" || path === "/api/media/uploads";
+  const command = path === "/api/users" || path === "/api/editorial" || path === "/api/media/uploads" ||
+    path === "/api/media/maintenance";
   if (post && (request.headers.get("origin") !== origin || request.headers.get("sec-fetch-site") === "cross-site" ||
       request.headers.get("content-type")?.split(";")[0] !==
-        (command ? "application/json" : "application/x-www-form-urlencoded") ||
-      Number(request.headers.get("content-length") ?? (request.body ? Infinity : 0)) > (command ? 131072 : 256))) {
+        (command ? "application/json" : "application/x-www-form-urlencoded"))) {
     return empty(403);
   }
+  if (post && Number(request.headers.get("content-length") ?? (request.body ? Infinity : 0)) >
+    (command ? 131072 : 256)) return empty(413);
 
   const headers = new Headers(privateHeaders);
   // Puerta temporal de E1 para el flujo de acceso. No sustituye la sesión ni concede permisos.
@@ -112,8 +115,21 @@ async function handle(request: Request, bindings: Bindings & { DB: D1Database })
   if (command || path === session) {
     const actor = await authorizedSession(auth, DB, request.headers);
     if (!actor) return empty(401);
-    if (path === session) return json({ id: actor.userId, role: actor.role });
+    if (path === session) return json({ id: actor.userId, role: actor.role, expiresAt: actor.expiresAt });
     const body: unknown = await request.json().catch(() => null);
+    if (path === "/api/media/maintenance") {
+      if (actor.role !== "admin" || request.headers.get("x-editor-user") !== actor.userId) return empty(403);
+      if (!bindings.MEDIA_BUCKET) return empty(503);
+      if (!body || typeof body !== "object" || !("action" in body) || Object.keys(body).length !== 1 ||
+          (body.action !== "simulate" && body.action !== "apply-batch")) return empty(400);
+      const { cursor: _cursor, events, ...report } = await reconcile(DB, bindings.MEDIA_BUCKET,
+        { apply: body.action === "apply-batch" });
+      if (events.some(e => e.code === "busy")) return empty(409);
+      if (events.some(e => e.code === "interrupted")) return empty(503);
+      return json({ ...report, candidates: events.filter(e => e.code === "would-delete").length,
+        issues: events.filter(e => !["would-delete", "would-confirm", "quarantine", "purge",
+          "deleted", "confirmed", "abort"].includes(e.code)).length });
+    }
     if (path === "/api/media/uploads") {
       if (request.headers.get("x-editor-user") !== actor.userId) return empty(403);
       const reply = await mediaCommand(DB, actor, bindings, body);

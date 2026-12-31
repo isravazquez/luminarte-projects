@@ -26,6 +26,17 @@ No se vuelven a suministrar los secretos en actualizaciones del Worker.
 
 ## Publicación correctiva del Worker
 
+Antes de publicar la política comercial, aplicar **solo** `0006_commercial_limits.sql`
+en un lote D1 atómico autorizado, con escrituras pausadas y punto Time Travel
+del esquema integrado. Cotejar filas, referencias, `foreign_key_check`, `quick_check`
+y las diez entradas de historial (tres previas y siete de la aplicación).
+El despliegue no ejecuta migraciones. No volver a ejecutar el puente inicial.
+
+La retirada de `AUTH_GATE` requiere revisión independiente: verificar denegación de
+cuentas no invitadas, origen, estado OAuth, revocación y límites de acceso. En
+esa intervención retirar juntos formulario, ticket temporal y requisito de configuración
+del Worker y del preflight. Conservar el secreto hasta validar acceso y reversión.
+
 La [migración inicial](PHASE_7H_4.md) ya terminó. El workflow actual no puede
 importar SQL. El titular autoriza una ejecución nueva, sin reintentos, con
 `confirmation=deploy:<SHA completo aprobado>:<SHA-256 del UUID de versión activa>`.

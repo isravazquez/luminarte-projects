@@ -1,4 +1,5 @@
 import { submitAdmin } from "./manage";
+import { invitationEmail } from "../../lib/auth/invitations";
 
 type Member = {
   id: string; name: string; email: string; status: "pending" | "active" | "disabled";
@@ -57,8 +58,8 @@ function show(action: Operation, member?: Member, self = false) {
     if (busy) return;
     const value = name.value.trim();
     if (!name.disabled && !value) { error.textContent = "Escribe el nombre."; return; }
-    if (!email.disabled && !/^[a-z0-9]+(?:\.[a-z0-9]+)*@gmail\.com$/i.test(email.value.trim())) {
-      error.textContent = "Usa una dirección @gmail.com.";
+    if (!email.disabled && !invitationEmail(email.value.trim().toLowerCase())) {
+      error.textContent = "Usa el correo principal de Gmail o Google Workspace.";
       return;
     }
     if ((action === "role" && role.value === member?.role) || (action === "rename" && value === text)) {

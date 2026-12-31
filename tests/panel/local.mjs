@@ -118,7 +118,8 @@ export async function serve({ mf, db, google, origin, gate, claims, staff }) {
       const editorial = post && path === "/api/editorial";
       const media = post && path === "/api/media/uploads";
       const users = post && path === "/api/users";
-      const command = editorial || users || media;
+      const maintenance = post && path === "/api/media/maintenance";
+      const command = editorial || users || media || maintenance;
       // Transporte de pruebas: cada permiso emitido por el Worker se canjea una vez en loopback.
       if (req.method === "PUT") {
         const ticket = tickets.get(path);
@@ -161,7 +162,7 @@ export async function serve({ mf, db, google, origin, gate, claims, staff }) {
         const bytes = readFileSync(file);
         return res.writeHead(200, { "Content-Type": types[extname(file)] }).end(bytes);
       }
-      if (!command && !/^\/(?:login|admin(?:\/users|\/preview|\/share\/[a-z0-9-]+|\/projects(?:\/(?:new|[0-9a-f-]{36}))?)?|preview\/[a-z0-9-]+|api\/auth\/sign-(?:in\/social|out))$/.test(path)) {
+      if (!command && !/^\/(?:login|admin(?:\/users|\/preview|\/share\/[a-z0-9-]+|\/projects(?:\/(?:new|[0-9a-f-]{36}))?)?|preview\/[a-z0-9-]+|api\/auth\/(?:session|sign-in\/social|sign-out))$/.test(path)) {
         return failure(res, 404);
       }
       // El visor debe generar el mismo canonical que el QR, incluso en la demo.
@@ -169,7 +170,7 @@ export async function serve({ mf, db, google, origin, gate, claims, staff }) {
         method: body === undefined ? "GET" : "POST", redirect: "manual", body,
         headers: { cookie, "cf-connecting-ip": "192.0.2.1", "sec-fetch-site": "same-origin",
           ...(body === undefined ? {} : { origin, "content-type": type }),
-          ...(editorial || media ? { "x-editor-user": req.headers["x-editor-user"] ?? "" } : {}) },
+          ...(editorial || media || maintenance ? { "x-editor-user": req.headers["x-editor-user"] ?? "" } : {}) },
       });
       const cookies = response => response.headers.getSetCookie().map(c => c.split(";")[0]).join("; ");
       let cookie = req.headers.cookie || "";
@@ -183,7 +184,8 @@ export async function serve({ mf, db, google, origin, gate, claims, staff }) {
       if (command) {
         req.setEncoding("utf8");
         for await (const part of req) payload += part;
-        const allowed = media ? ["reserve", "sign", "receive", "verify", "cancel", "commit"]
+        const allowed = maintenance ? ["simulate", "apply-batch"]
+          : media ? ["reserve", "sign", "receive", "verify", "cancel", "commit"]
           : users ? ["invite", "role", "rename", "disable", "activate", "revoke"]
           : ["write", "publish", "archive", "unarchive", "unpublish"];
         if (!allowed.includes(JSON.parse(payload)?.action)) return failure(res, 403);

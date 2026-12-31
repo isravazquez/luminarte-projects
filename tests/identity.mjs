@@ -87,7 +87,7 @@ async function exercise(mf, db) {
     assert.ok(response.headers.get("location") === origin + listing);
     assert.equal(response.headers.get("referrer-policy"), "no-referrer");
     const token = response.headers.getSetCookie().find(value => value.startsWith("__Secure-better-auth.session_token="));
-    assert.ok(token && /Max-Age=3600/i.test(token));
+    assert.ok(token && /Max-Age=43200\b/i.test(token));
     cookies(response);
     return token.split(";")[0];
   };
@@ -102,12 +102,12 @@ async function exercise(mf, db) {
     const { transition } = await import("./transition.mjs");
     await transition(db, id, send);
     const admin = await login({});
-    assert.deepEqual(await (await check(200, session, admin)).json(), { id, role: "admin" });
+    assert.equal((await (await check(200, session, admin)).json()).id, id);
     await check(303, logout, admin, "");
     await check(401, session, admin);
     await check(403, ...await begin({ sub: "99999" }));
     const second = await login({});
-    assert.deepEqual(await (await check(200, session, second)).json(), { id, role: "admin" });
+    assert.equal((await (await check(200, session, second)).json()).id, id);
     assert.equal(await count("user"), 1);
     assert.equal(await count("account"), 1);
     assert.ok(await db.prepare(`SELECT 1 FROM active_google g JOIN account a ON a.user_id=g.id
@@ -142,7 +142,9 @@ async function exercise(mf, db) {
   assert.ok(csp.includes(`connect-src 'self' ${endpoint};`));
   assert.ok(!(await check(200, listing, admin)).headers.get("content-security-policy").includes(endpoint));
   await check(403, ...args);
-  assert.deepEqual(await (await check(200, session, admin)).json(), { id, role: "admin" });
+  const { expiresAt, ...sessionIdentity } = await (await check(200, session, admin)).json();
+  assert.deepEqual(sessionIdentity, { id, role: "admin" });
+  assert.ok(Math.abs(expiresAt - Date.now() - 43200000) < 60000);
   await check(403, ...await begin({ sub: "99999" }));
   console.log("OK · OAuth offline: registro cerrado, origen, PKCE, estado, firma, audiencia y primer vínculo");
 
@@ -207,9 +209,22 @@ async function exercise(mf, db) {
   console.log("OK · autorización, origen, usuario, lote firmado y cancelación multimedia");
 
   const invite = { action: "invite", name: "Staff", email: staff.email.toUpperCase() };
+  const maintenance = (status, who, body, user = id) =>
+    command("/api/media/maintenance", status, who, body, { "x-editor-user": user });
+  await maintenance(401, "", { action: "simulate" });
+  await maintenance(403, admin, { action: "apply-batch" }, randomUUID());
+  await maintenance(400, admin, { action: "simulate", apply: true });
+  assert.equal((await (await maintenance(200, admin, { action: "simulate" })).json()).mode, "dry-run");
+  assert.equal(await (await mf.getR2Bucket("MEDIA_BUCKET")).head("maintenance/7g.json"), null);
+  assert.equal((await (await maintenance(200, admin, { action: "apply-batch" })).json()).mode, "apply");
   await users(401, "", invite);
   await users(403, admin, invite, { origin: "https://other.invalid" });
-  await users(400, admin, { ...invite, email: "external@example.invalid" });
+  await users(400, admin, { ...invite, email: "alias+test@gmail.com" });
+  const corporate = { email: "editor@studio.example", sub: "60006" };
+  await users(200, admin, { ...invite, email: corporate.email });
+  await check(403, ...await begin(corporate));
+  await check(403, ...await begin({ ...corporate, hd: "other.example" }));
+  await check(303, logout, await login({ ...corporate, hd: "studio.example" }), "");
   await users(400, admin, { ...invite, role: "owner" });
   const employee = await (await users(200, admin, invite)).json();
   assert.equal(employee.status, "pending");
@@ -237,6 +252,7 @@ async function exercise(mf, db) {
   const originalIdentity = await identity();
   const rename = { ...change("rename"), name: "Nombre interno" };
   await users(403, employeeSession, rename);
+  await maintenance(403, employeeSession, { action: "apply-batch" }, employee.id);
   await users(400, admin, { ...rename, email: "synthetic.other@gmail.com" });
   await users(400, admin, { ...rename, name: " " });
   await users(409, admin, { ...rename, expected: 1 });
@@ -364,12 +380,12 @@ async function exercise(mf, db) {
   assert.ok(original === await preview("Primera", admin, "?state=draft"));
   await media(404, privateFile, { who: admin });
   await media(200);
-  const burst = Array.from({ length: 12 }, () => send(visible, "", undefined, { range: "bytes=0-1" }));
-  const second = await (await publish(changed)).json();
-  for (const r of await Promise.all(burst)) {
+  const burst = Array.from({ length: 12 }, async () => {
+    const r = await send(visible, "", undefined, { range: "bytes=0-1" });
     assert.ok([206, 404].includes(r.status));
     assert.deepEqual(Buffer.from(await r.arrayBuffer()), sample.subarray(0, r.status === 206 ? 2 : 0));
-  }
+  });
+  const [second] = await Promise.all([publish(changed).then(r => r.json()), ...burst]);
   await media(404);
   await media(404, visible, { method: "HEAD", who: admin });
   await preview("Segunda", "", `?revisionId=${first.revisionId}`);

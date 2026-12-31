@@ -6,7 +6,7 @@ import { mediaPath } from "../storage/delivery.ts";
 export const states = ["Borrador", "Publicado", "Con cambios", "Sin publicar"] as const;
 const limit = 25;
 export const listing = "/admin/projects";
-export type Viewer = { name: string; role: "admin" | "employee"; expiresAt: number };
+export type Viewer = { userId: string; name: string; role: "admin" | "employee"; expiresAt: number };
 const fields = new Set(["q", "owner", "status", "view", "sort", "days", "before", "after"]);
 
 export function parseFilters(params: URLSearchParams) {

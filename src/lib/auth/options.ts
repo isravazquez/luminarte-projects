@@ -4,6 +4,7 @@ import { betterAuth } from "better-auth/minimal";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { drizzle } from "drizzle-orm/d1";
 import * as schema from "../db/schema/auth";
+import { gmail, invitationEmail } from "./invitations";
 
 export const options = {
   emailAndPassword: { enabled: false, disableSignUp: true },
@@ -12,7 +13,7 @@ export const options = {
     role: { type: "string", required: true, defaultValue: "employee", input: false },
     status: { type: "string", required: true, defaultValue: "disabled", input: false },
   } },
-  session: { expiresIn: 3600, disableSessionRefresh: true, cookieCache: { enabled: false } },
+  session: { expiresIn: 12 * 3600, disableSessionRefresh: true, cookieCache: { enabled: false } },
   verification: { storeIdentifier: "hashed" },
   advanced: {
     useSecureCookies: true,
@@ -26,14 +27,14 @@ export const options = {
   onAPIError: { throw: true }, logger: { disabled: true }, telemetry: { enabled: false },
 } satisfies BetterAuthOptions;
 
-export const gmail = /^[a-z0-9]+(?:\.[a-z0-9]+)*@gmail\.com$/;
-
-async function authorize(db: D1Database, sub: string, email: string) {
+async function authorize(db: D1Database, sub: string, email: string, hostedDomain: unknown) {
   const lookup = db.prepare("SELECT id FROM active_google WHERE subject=?").bind(sub);
   const owner = await lookup.first<string>("id");
   if (owner) return owner;
-  // Solo Gmail para el primer vínculo. Sin alias, normalización de puntos ni dominios externos.
-  if (!gmail.test(email)) return null;
+  // Para el primer vínculo corporativo exigir el dominio firmado de Workspace,
+  // además del correo verificado y la invitación individual exacta.
+  if (!invitationEmail(email) || (!gmail.test(email) &&
+      (typeof hostedDomain !== "string" || hostedDomain.toLowerCase() !== email.split("@")[1]))) return null;
   const id = crypto.randomUUID();
   // D1 batch es atómico. Solo la cuenta recién insertada puede activar una invitación.
   await db.batch([
@@ -71,7 +72,7 @@ export function createAuth(binding: D1Database, baseURL: string, secret: string,
             ["undefined", "null"].includes(claims.sub)) return null;
         const profile = await google(credentials).getUserInfo(tokens);
         if (!profile || profile.data.sub !== claims.sub) return null;
-        authorizedId = await authorize(binding, claims.sub, claims.email.toLowerCase());
+        authorizedId = await authorize(binding, claims.sub, claims.email.toLowerCase(), "hd" in claims ? claims.hd : null);
         return authorizedId ? profile : null;
       },
     } },

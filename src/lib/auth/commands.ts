@@ -1,5 +1,5 @@
 import { z } from "astro/zod";
-import { gmail } from "./options";
+import { invitationEmail } from "./invitations";
 import { requireAccess, type Actor } from "../db/access";
 import { richText } from "../admin/format";
 
@@ -37,7 +37,7 @@ const target = { userId: id, expected: version.optional() };
 const displayName = z.string().trim().min(1).max(150);
 export const userCommand = z.discriminatedUnion("action", [
   z.strictObject({
-    action: z.literal("invite"), email: z.string().trim().toLowerCase().max(254).regex(gmail),
+    action: z.literal("invite"), email: z.string().trim().toLowerCase().max(254).refine(invitationEmail),
     name: displayName, role: role.default("employee"),
   }),
   z.strictObject({ action: z.enum(["disable", "activate", "revoke"]), ...target }),
