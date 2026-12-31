@@ -33,11 +33,16 @@ del runtime se pasan a Wrangler por tubería privada, fuera del paquete.
    sin reintentos, con `confirmation=integrate:<SHA completo aprobado>:<UUID de la versión anterior>`
    según [release.mjs](../validation/release.mjs). La autorización pertenece
    sólo a ese evento; una versión distinta o una punta nueva detienen el cambio.
-2. Tras los controles, el runner genera el [lote](PHASE_7H_4.md) y comprueba
-   que el bookmark de Time Travel del instante UTC registrado coincide con el
-   vigente. El valor queda privado en D1; se registra la hora y su SHA-256
-   para recuperarlo por `time_travel/bookmark?timestamp=...` y cotejarlo dentro
-   de los siete días. Ejecuta una importación por archivo en la única D1.
+2. El preflight y la intervención consultan dos veces **el mismo instante UTC**
+   de D1. [Cloudflare](https://developers.cloudflare.com/d1/reference/time-travel/#bookmarks)
+   garantiza una conversión estable; el bookmark actual puede avanzar por mantenimiento.
+   Se exige un punto válido y reproducible y se cotejan inventario y metadatos
+   de escritura antes y después. La intervención obtiene su propio punto justo
+   antes de importar. D1 conserva el valor privado; el resumen y el log registran
+   UTC y SHA-256 para recuperarlo por `time_travel/bookmark?timestamp=...` y
+   cotejarlo durante siete días. Sin registro se aborta. El [lote](PHASE_7H_4.md)
+   vuelve a comprobar esquema, datos y metadatos dentro de la importación,
+   antes de sustituir tablas. Mantener la ventana sin escrituras.
 3. Tras verificar las 70 definiciones, integridad, nueve migraciones, administrador
    y cero proyectos, publica el Worker una sola vez. Comprueba versión, bindings,
    redirección privada y enlaces retirados. Si hay un corte, detener escrituras

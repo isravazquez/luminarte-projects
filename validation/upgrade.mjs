@@ -55,6 +55,18 @@ export const source = `(SELECT count(*) FROM user)=1 AND (SELECT count(*) FROM a
   AND (SELECT group_concat(name,',') FROM (SELECT name FROM d1_migrations ORDER BY id))='${legacy.join(",")}'`;
 
 const quote = value => `'${value.replaceAll("'", "''")}'`;
+
+// Sólo metadatos de escritura. No copiar identificadores ni contenido al SQL.
+// Complementa el inventario exacto de source; se vuelve a evaluar antes del DDL.
+export const writeState = `json_array(
+  (SELECT updated_at FROM user), (SELECT updated_at FROM account),
+  (SELECT updated_at FROM projects WHERE id='ar-lit'),
+  (SELECT updated_at FROM projects WHERE id='ar-plain'),
+  (SELECT updated_at FROM project_revisions WHERE id='ar-lit'),
+  (SELECT updated_at FROM project_revisions WHERE id='ar-plain'),
+  (SELECT count(*) FROM rate_limit), (SELECT max(last_request) FROM rate_limit),
+  (SELECT sum("count") FROM rate_limit), (SELECT count(*) FROM verification),
+  (SELECT max(updated_at) FROM verification))`;
 // SQLite 3.54.0 no actualiza el calificador en CHECK ni en el índice parcial
 // al renombrar. Sólo estas definiciones transitorias desaparecen en 0005.
 function bridgeStatements(file) {
@@ -67,7 +79,7 @@ function bridgeStatements(file) {
   });
 }
 
-export function upgradeStatements() {
+export function upgradeStatements(state) {
   const expected = definitions(legacy);
   const rows = expected.map(({ type, name, sql }) => `(${[type, name, sql].map(quote).join(",")})`);
   const batch = [
@@ -76,6 +88,10 @@ export function upgradeStatements() {
     `INSERT INTO upgrade_guard SELECT (SELECT count(*) FROM (${schema}))=${expected.length + 1}
       AND NOT EXISTS(VALUES ${rows.join(",")} EXCEPT SELECT * FROM (${schema}))`,
   ];
+  if (state !== undefined) {
+    assert.ok(typeof state === "string" && /^\[(?:\d+|null)(?:,(?:\d+|null)){10}\]$/.test(state));
+    batch.push(`INSERT INTO upgrade_guard SELECT ${writeState}=${quote(state)}`);
+  }
   const auth = ["user", "account", "rate_limit", "verification"];
   for (const table of auth) batch.push(`CREATE TABLE prior_${table} AS SELECT * FROM ${table}`);
   for (const table of ["revision_assets", "project_revisions", "projects", "session",
@@ -109,8 +125,8 @@ export async function upgradeBatch(db) {
   return upgradeStatements().map(sql => db.prepare(sql));
 }
 
-export function bridgeSql() {
-  return upgradeStatements().map(sql => sql.replace(/;?$/, ";")).join("\n") + "\n";
+export function bridgeSql(state) {
+  return upgradeStatements(state).map(sql => sql.replace(/;?$/, ";")).join("\n") + "\n";
 }
 
 // Sólo generar el fichero para revisión. La ejecución remota requiere autorización independiente.

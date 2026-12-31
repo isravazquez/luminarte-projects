@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { checkSchema, current, legacy, statements, upgradeBatch } from "../validation/upgrade.mjs";
+import { checkSchema, current, legacy, statements, upgradeBatch, upgradeStatements } from "../validation/upgrade.mjs";
+import { recoveryPoint } from "../validation/time-travel.mjs";
 
 export async function transition(db, id, send) {
   const run = (sql, ...params) => db.prepare(sql).bind(...params).run();
@@ -22,7 +23,12 @@ export async function transition(db, id, send) {
   const before = await snapshot();
   await assert.rejects(db.batch(statements(current[0]).map(sql => db.prepare(sql))), /already exists/);
   const prepare = () => upgradeBatch(db);
-  const batch = await prepare();
+  const point = await recoveryPoint(rows, async () => ({ bookmark: "00000001-00000002-00000003-" + "a".repeat(32) }));
+  const batch = upgradeStatements(point.state).map(sql => db.prepare(sql));
+  await run("UPDATE account SET updated_at=updated_at+1");
+  await assert.rejects(db.batch(batch), /CHECK/);
+  await checkSchema(db, legacy);
+  await run("UPDATE account SET updated_at=updated_at-1");
   await run("UPDATE project_revisions SET name='Proyecto real' WHERE id='ar-lit'");
   await assert.rejects(prepare(), /Origen incompatible/);
   await assert.rejects(db.batch(batch), /CHECK/);

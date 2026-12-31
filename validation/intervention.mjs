@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { mediaBucket, signPut } from "../src/lib/storage/sign.ts";
 import { application, checkWorker, cors, origin, runtimeSecrets, worker } from "./config.mjs";
 import { prepare } from "./prepare.mjs";
 import { baseline, intent } from "./release.mjs";
+import { recoveryPoint, RecoveryError } from "./time-travel.mjs";
 import { bridgeSql, current, definitions, legacy, schema, source } from "./upgrade.mjs";
 
 const env = process.env;
@@ -141,16 +142,23 @@ try {
   wrangler(["deploy", "--dry-run"], secrets);
   console.log("OK · destino, configuración Google, D1, lectura S3, CORS y paquete integrado");
   if (action === "integrate") {
-    phase = "ventana y Time Travel";
-    const file = join(env.RUNNER_TEMP, "bridge.sql");
-    writeFileSync(file, bridgeSql(), { flag: "wx", mode: 0o600 });
+    phase = "punta de rama y versión previa";
     await tip();
     await inventory(true);
-    const timestamp = new Date(Date.now() - 2000).toISOString();
-    const { bookmark } = await api(`${db}/time_travel/bookmark?timestamp=${encodeURIComponent(timestamp)}`);
-    assert.ok(bookmark && bookmark === (await api(`${db}/time_travel/bookmark`)).bookmark);
-    // D1 conserva el punto privado; la fecha permite pedirlo de nuevo durante la retención.
-    console.log(`Time Travel UTC ${timestamp} · SHA-256 del bookmark ${digest(bookmark)}`);
+  }
+  phase = "ventana y Time Travel";
+  const point = await recoveryPoint(read, timestamp =>
+    api(`${db}/time_travel/bookmark?timestamp=${encodeURIComponent(timestamp)}`));
+  phase = "preparación del lote con control de escrituras";
+  const sql = bridgeSql(point.state);
+  console.log("OK · Time Travel reproducible e inventario D1 estable");
+  if (action === "integrate") {
+    phase = "registro del punto privado de recuperación";
+    const record = `Time Travel UTC ${point.timestamp} · SHA-256 del bookmark ${point.fingerprint}`;
+    appendFileSync(env.GITHUB_STEP_SUMMARY, `${record}\n`);
+    console.log(record);
+    const file = join(env.RUNNER_TEMP, "bridge.sql");
+    writeFileSync(file, sql, { flag: "wx", mode: 0o600 });
     phase = "importación D1; comprobar el estado antes de cualquier reintento";
     wrangler(["d1", "execute", application, "--remote", "--yes", "--file", file]);
     phase = "validación posterior de D1";
@@ -167,6 +175,7 @@ try {
     console.log("OK · actualización y despliegue integrados");
   }
 } catch (error) {
+  if (error instanceof RecoveryError) console.error(error.message);
   const line = error.stack?.match(/intervention\.mjs:(\d+):/)?.[1];
   if (line) console.error(`Control ${line}`);
   console.error(`Intervención detenida: ${phase}.`);
