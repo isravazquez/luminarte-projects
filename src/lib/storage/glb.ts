@@ -1,5 +1,6 @@
 import { check, InvalidMedia, type Reader } from "./inspect.ts";
 import { photo } from "./photos.ts";
+import { limits, maxMetadata, MiB } from "./contracts.ts";
 
 type Obj = Record<string, unknown>;
 function object(value: unknown): Obj {
@@ -10,7 +11,7 @@ function list(value: unknown): unknown[] {
   check(Array.isArray(value) && value.length <= 4096);
   return value;
 }
-function integer(value: unknown, max = 100 * 1048576) {
+function integer(value: unknown, max = limits.model.size * MiB) {
   check(typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= max);
   return value;
 }
@@ -58,7 +59,8 @@ export async function glb(file: Reader) {
   check(h.toString("latin1", 0, 4) === "glTF" && h.readUInt32LE(4) === 2 &&
     h.readUInt32LE(8) === file.size && h.toString("latin1", 16) === "JSON");
   const length = h.readUInt32LE(12);
-  check(length > 0 && length <= 1048576 && length % 4 === 0 && length + 28 < file.size);
+  check(length <= maxMetadata, "complexity");
+  check(length > 0 && length % 4 === 0 && length + 28 < file.size);
   const bytes = await file.read(20, length);
   const root = object(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
   let nodes = 0, compressed = 0;
@@ -184,11 +186,11 @@ export async function glb(file: Reader) {
   for (const index of list(scene.nodes)) visit(index, 0);
   check(visible && vertices > 0);
   const images = list(root.images ?? []);
-  check(images.length <= 16, "complexity");
+  check(images.length <= 32, "complexity");
   for (const item of images) {
     const image = object(item);
     const view = views[integer(image.bufferView, views.length - 1)];
-    check(typeof image.mimeType === "string" && view.n <= 12 * 1048576);
+    check(typeof image.mimeType === "string" && view.n <= limits.image.size * MiB);
     const at = (p: number, n: number) => {
       check(p >= 0 && p + n <= view.n);
       return base + view.start + p;

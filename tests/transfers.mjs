@@ -185,7 +185,7 @@ try {
   await assert.rejects(finish(bad.id), /mismatch/);
   // R2 real devuelve complete:no_mime,head:ok. Sólo se admite un HEAD
   // válido del mismo objeto, y recibir no equivale a verificar ni publicar.
-  for (const size of [32, 220]) {
+  for (const size of [32, 220, 500]) {
     const numbers = Array.from({ length: Math.ceil(size / 8) }, (_, i) => i + 1);
     const tags = numbers.map(partNumber => ({ partNumber, etag: `test${partNumber}` }));
     for (const [reason, patch] of [
@@ -193,7 +193,7 @@ try {
       ["size", { size: 1 }], ["etag", { etag: "changed" }], ["identity", { version: "changed" }],
     ]) {
       const [probe] = await reserve(db, actor, uuid(), input([size * MiB]));
-      await sign(probe.id, [1]);
+      await sign(probe.id, [1, numbers.length]);
       const metadata = { key: `pending/${probe.id}`, version: "original", size: size * MiB, etag: "example" };
       let completed = false;
       const probeStore = {

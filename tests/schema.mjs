@@ -28,7 +28,7 @@ async function rebuild(verify) {
       const rows = async query => (await db.prepare(query).all()).results;
       assert.deepEqual((await rows("SELECT name FROM d1_migrations ORDER BY id")).map(row => row.name),
         ["0000_initial.sql", "0001_editorial_guards.sql", "0002_editorial_guard.sql", "0003_identity.sql",
-          "0004_revision_options.sql", "0005_media_uploads.sql"]);
+          "0004_revision_options.sql", "0005_media_uploads.sql", "0006_commercial_limits.sql"]);
       const schema = await rows(`SELECT type, name, sql FROM sqlite_schema
         WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_cf%' ESCAPE '\\'
         AND name <> 'd1_migrations' ORDER BY type, name`);

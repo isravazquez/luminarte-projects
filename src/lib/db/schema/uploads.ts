@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { check, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { user } from "./auth.ts";
 import { kinds } from "./assets.ts";
+import { limits, maxFiles } from "../../storage/contracts.ts";
 
 export const uploadStates = ["reserved", "uploading", "verifying", "prepared", "committed",
   "failed", "cancelled", "expired"] as const;
@@ -44,16 +45,16 @@ export const mediaUploads = sqliteTable("media_uploads", {
   uniqueIndex("upload_pending").on(t.pendingKey).where(sql`${t.pendingKey} is not null`),
   uniqueIndex("upload_final").on(t.finalKey).where(sql`${t.finalKey} is not null`),
   index("upload_source").on(t.sourceId).where(sql`${t.sourceId} is not null`),
-  check("upload_intent", sql`${t.slot} between 0 and 24 and ${t.mode} in ('new','edit','copy')
+  check("upload_intent", sql`${t.slot} between 0 and ${maxFiles - 1} and ${t.mode} in ('new','edit','copy')
     and json_valid(${t.base}) and length(${t.intent})=64 and ${t.intent} not glob '*[^0-9a-f]*'
     and length(${t.sha256})=64 and ${t.sha256} not glob '*[^0-9a-f]*'
     and length(${t.originalName}) between 1 and 255`),
   check("upload_format", sql`typeof(${t.sizeBytes})='integer' and ${t.sizeBytes}>0
     and (${t.kind}='usdz')=(${t.modelAssetId} is not null)
-    and ((${t.kind}='image' and ${t.mimeType} in ('image/jpeg','image/png','image/webp') and ${t.sizeBytes}<=12*1048576)
-      or (${t.kind}='model' and ${t.mimeType}='model/gltf-binary' and ${t.sizeBytes}<=100*1048576)
-      or (${t.kind}='usdz' and ${t.mimeType}='model/vnd.usdz+zip' and ${t.sizeBytes}<=100*1048576)
-      or (${t.kind}='video' and ${t.mimeType}='video/mp4' and ${t.sizeBytes}<=220*1048576))`),
+    and ((${t.kind}='image' and ${t.mimeType} in ('image/jpeg','image/png','image/webp') and ${t.sizeBytes}<=${limits.image.size}*1048576)
+      or (${t.kind}='model' and ${t.mimeType}='model/gltf-binary' and ${t.sizeBytes}<=${limits.model.size}*1048576)
+      or (${t.kind}='usdz' and ${t.mimeType}='model/vnd.usdz+zip' and ${t.sizeBytes}<=${limits.usdz.size}*1048576)
+      or (${t.kind}='video' and ${t.mimeType}='video/mp4' and ${t.sizeBytes}<=${limits.video.size}*1048576))`),
   check("upload_transport", sql`(${t.method}='multipart' or ${t.multipartId} is null)
     and (${t.method}='reuse')=(${t.finalKey} is null)
     and (${t.method} in ('copy','reuse'))=(${t.sourceId} is not null)

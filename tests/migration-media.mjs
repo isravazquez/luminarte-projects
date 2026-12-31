@@ -92,13 +92,29 @@ try {
     console.log("0004 → 0005 · rollback, filas, índices, triggers y FK OK", { initial, final: await size(),
       peak: Math.max(...results.map(r => r.meta.size_after)),
       reads: results.reduce((n, r) => n + r.meta.rows_read, 0), writes: results.reduce((n, r) => n + r.meta.rows_written, 0) });
+    const commercial = migration("0006_commercial_limits.sql");
+    await assert.rejects(db.batch([...commercial, db.prepare("INSERT INTO editorial_guard VALUES ('conflict')")]),
+      /editorial:conflict/);
+    assert.deepEqual(await objects(), after);
+    assert.deepEqual(await snapshot(), data);
+    await db.batch(commercial);
+    assert.deepEqual(await snapshot(), data);
+    const updated = await objects();
+    assert.deepEqual(updated.map(o => o.name), after.map(o => o.name));
+    for (const obj of after) if (!["assets", "media_uploads"].includes(obj.name)) {
+      assert.equal(updated.find(row => row.name === obj.name).sql, obj.sql);
+    }
+    assert.deepEqual(await query("PRAGMA foreign_key_check"), []);
+    console.log("0005 → 0006 · rollback, referencias, históricos y controles conservados");
     const edit = input => editProject(db, actor, { projectId, ...input });
     const [project] = await query("SELECT lock_version FROM projects");
     const draft = await edit({ action: "unarchive", lockVersion: project.lock_version });
     const save = { action: "save", name: "Texto", description: "Cambio de texto", media };
     const saved = await edit({ ...draft, ...save });
-    await assert.rejects(edit({ ...saved, ...save, media: media.slice(1) }), e => e.code === "conflict");
-    const live = await edit({ ...saved, action: "publish" });
+    const reduced = await edit({ ...saved, ...save, media: media.slice(1) });
+    await assert.rejects(edit({ ...saved, ...save }), e => e.code === "conflict");
+    const restored = await edit({ ...reduced, ...save });
+    const live = await edit({ ...restored, action: "publish" });
     const next = await edit({ action: "write", base: { lockVersion: live.lockVersion, draft: null },
       name: "Texto nuevo", richText: JSON.parse(rich), bloom: "off", coverId: media[0].assetId, media });
     await edit({ ...next, ...save, media: media.slice(0, 20) });

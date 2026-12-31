@@ -9,14 +9,14 @@ import { quarantine, claimDeletion, confirmAbsent } from "../src/lib/storage/qua
 const mime = { model: "model/gltf-binary", image: "image/jpeg", usdz: "model/vnd.usdz+zip", video: "video/mp4" };
 const file = (kind, sizeBytes = 1) => ({ kind, originalName: kind, mimeType: mime[kind], sizeBytes,
   sha256: createHash("sha256").update(uuid()).digest("hex") });
-const glb = file("model", 100 * MiB), apple = file("usdz", 100 * MiB);
-const files = [apple, glb, file("image", 12 * MiB), file("video", 220 * MiB), file("video", 68 * MiB)];
-assert.equal(validateFiles(files), 500 * MiB);
+const glb = file("model", 200 * MiB), apple = file("usdz", 200 * MiB);
+const files = [apple, glb, file("image", 25 * MiB), file("video", 500 * MiB), file("video", 99 * MiB)];
+assert.equal(validateFiles(files), 1024 * MiB);
 assert.throws(() => validateFiles([...files, file("image")]), /limit/);
 for (const f of files.slice(0, 4)) {
   assert.throws(() => validateFiles([{ ...f, sizeBytes: f.sizeBytes + 1 }]), /limit/);
 }
-for (const [kind, n] of Object.entries({ image: 20, video: 3, model: 1, usdz: 1 })) {
+for (const [kind, n] of Object.entries({ image: 40, video: 6, model: 1, usdz: 1 })) {
   const set = Array.from({ length: n }, () => file(kind));
   if (kind === "usdz") set.push(glb);
   validateFiles(set);
@@ -26,7 +26,7 @@ assert.throws(() => validateFiles([apple]), /model/);
 assert.throws(() => validateFiles([file("image", 0)]), /limit/);
 assert.throws(() => validateFiles([glb, glb]), /format/);
 assert.equal(transfer(32 * MiB - 1).method, "put");
-for (const [size, parts] of [[32, 4], [100, 13], [220, 28]]) {
+for (const [size, parts] of [[32, 4], [100, 13], [220, 28], [500, 63]]) {
   assert.deepEqual(transfer(size * MiB), { method: "multipart", parts });
 }
 
@@ -36,6 +36,7 @@ export async function storageTests(binding) {
   const db = {
     prepare: sql => binding.prepare(sql),
     async batch(statements) {
+      assert.ok(statements.length <= 50);
       const results = await binding.batch(statements);
       for (const { meta } of results) {
         const totals = metrics[phase] ??= { reads: 0, writes: 0 };
@@ -183,12 +184,12 @@ export async function storageTests(binding) {
   assert.equal((await expire(db)).meta.changes, 1);
   assert.equal((await expire(db)).meta.changes, 0);
   assert.equal((await purgeReceipts(db)).meta.changes, 0);
-  const many = [...Array.from({ length: 20 }, () => file("image")),
-    ...Array.from({ length: 3 }, () => file("video")), glb, apple];
+  const many = [...Array.from({ length: 40 }, () => file("image")),
+    ...Array.from({ length: 6 }, () => file("video")), glb, apple];
   const large = { ...input, projectId: uuid(), files: many };
   const raceId = uuid();
   const [a, b] = await Promise.all([start(raceId, large), start(raceId, large)]);
-  assert.equal(a.length, 25);
+  assert.equal(a.length, 48);
   assert.deepEqual(a, b);
   await advance(db, actor, a[0].id, 0, { status: "failed" });
   await assert.rejects(advance(db, actor, a[0].id, 1, { status: "uploading" }), /conflict/);
@@ -220,7 +221,7 @@ export async function storageTests(binding) {
   await run(`INSERT INTO media_gc(storage_key,etag,first_unreferenced_at,next_check_at)
     SELECT 'pending/'||lower(hex(randomblob(16))),'v1',unixepoch(),unixepoch()+604800
     FROM media_uploads LIMIT 1000`);
-  console.log("Crecimiento en bytes · 1000 reservas / 1000 cuarentenas", reserved - initial, await bytes() - reserved);
+  console.log("Crecimiento en bytes · 1920 reservas / 1000 cuarentenas", reserved - initial, await bytes() - reserved);
   delete metrics.misc;
   console.log("OK · reservas, confirmación, copia, USDZ histórico y exclusión de limpieza", metrics);
 }

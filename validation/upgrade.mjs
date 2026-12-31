@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 // Ensayo local. Sin cliente remoto, endpoints ni credenciales.
 export const legacy = ["0000_baseline.sql", "0001_auth.sql", "0003_google.sql"];
 export const current = ["0000_initial.sql", "0001_editorial_guards.sql", "0002_editorial_guard.sql",
-  "0003_identity.sql", "0004_revision_options.sql", "0005_media_uploads.sql"];
+  "0003_identity.sql", "0004_revision_options.sql", "0005_media_uploads.sql", "0006_commercial_limits.sql"];
 export function statements(file) {
   const old = legacy.includes(file);
   assert.ok(old || current.includes(file));
@@ -112,7 +112,7 @@ export function upgradeStatements(state) {
     AND NOT EXISTS(SELECT 1 FROM project_events) AND NOT EXISTS(SELECT 1 FROM revision_options)
     AND NOT EXISTS(SELECT 1 FROM media_gc)`);
   for (const file of current) batch.push(`INSERT INTO d1_migrations(name) VALUES (${quote(file)})`);
-  batch.push(`INSERT INTO upgrade_guard SELECT (SELECT count(*) FROM d1_migrations)=9
+  batch.push(`INSERT INTO upgrade_guard SELECT (SELECT count(*) FROM d1_migrations)=${legacy.length + current.length}
     AND (SELECT group_concat(name,',') FROM (SELECT name FROM d1_migrations ORDER BY id))
       =${quote([...legacy, ...current].join(","))}`);
   batch.push("DROP TABLE upgrade_guard");

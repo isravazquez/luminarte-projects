@@ -46,7 +46,7 @@ export async function usdz(file: Reader) {
   const end = await file.read(file.size - 22, 22);
   check(end.readUInt32LE() === 0x06054b50 && !end.readUInt32LE(4) && !end.readUInt16LE(20));
   const count = end.readUInt16LE(10), offset = end.readUInt32LE(16), length = end.readUInt32LE(12);
-  check(count && count <= 9 && count === end.readUInt16LE(8) &&
+  check(count && count <= 17 && count === end.readUInt16LE(8) &&
     length <= 65536 && offset + length === file.size - 22);
   const directory = await file.read(offset, length);
   const images = new Set<string>();
@@ -61,19 +61,22 @@ export async function usdz(file: Reader) {
       directory.readUInt32LE(p + 20) === size && size && local === next &&
       !directory.readUInt16LE(p + 34) && (directory.readUInt32LE(p + 38) >>> 28) !== 10);
     check(n && n <= 255 && p + 46 + n <= length);
-    const name = directory.toString("latin1", p + 46, p + 46 + n);
-    check(/^[a-z0-9_-][a-z0-9_. /-]*$/i.test(name) && !name.split("/").some(s => !s || s.startsWith(".")) &&
-      !names.has(name.toLowerCase()), "external");
-    names.add(name.toLowerCase());
+    const bytes = directory.subarray(p + 46, p + 46 + n);
+    const name = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    const normalized = name.normalize("NFC").toLowerCase();
+    check((flags === 2048 || /^[\x20-\x7e]+$/.test(name)) &&
+      /^[\p{L}\p{N}_-][\p{L}\p{N}\p{M}_. /-]*$/u.test(name) &&
+      !name.split("/").some(s => !s || s.startsWith(".")) && !names.has(normalized), "external");
+    names.add(normalized);
     const header = await file.read(local, 30 + n);
     check(header.readUInt32LE() === 0x04034b50 && header.readUInt16LE(6) === flags && !header.readUInt16LE(8) &&
       header.readUInt32LE(14) === sum && header.readUInt32LE(18) === size && header.readUInt32LE(22) === size &&
-      header.readUInt16LE(26) === n && header.toString("latin1", 30) === name);
+      header.readUInt16LE(26) === n && header.subarray(30).equals(bytes));
     const base = local + 30 + n + header.readUInt16LE(28);
     next = base + size;
     check(base % 64 === 0 && next <= offset);
     if (i === 0) {
-      check(/^[^/]+\.usda?$/i.test(name) && size <= 262144, "usd-profile");
+      check(/^[^/]+\.usda?$/i.test(name) && size <= 1048576, "usd-profile");
       const data = await file.read(base, size);
       check(crc32(data) === sum && data.toString("latin1", 0, 8) !== "PXR-USDC", "usd-profile");
       root = new TextDecoder("utf-8", { fatal: true }).decode(data);

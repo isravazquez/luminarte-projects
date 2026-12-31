@@ -1,6 +1,6 @@
 import { requireAccess, type Actor } from "../db/access.ts";
 import { editProject } from "../db/editorial.ts";
-import { keys, transfer, validateFiles, type Intent, type Upload } from "./contracts.ts";
+import { keys, maxFiles, transfer, validateFiles, type Intent, type Upload } from "./contracts.ts";
 
 type Row = {
   id: string; asset_id: string; method: Upload["method"]; status: Upload["status"];
@@ -41,7 +41,7 @@ export async function reserve(db: D1Database, actor: Actor, operation: string, i
   // Acotar las reservas simultáneas incluso al abrir varias pestañas.
   statements.push(db.prepare(`INSERT INTO editorial_guard SELECT 'conflict' WHERE
     (SELECT count(*) FROM media_uploads WHERE user_id=? AND status IN
-      ('reserved','uploading','verifying','prepared') AND expires_at>unixepoch())+?>50`)
+      ('reserved','uploading','verifying','prepared') AND expires_at>unixepoch())+?>${2 * maxFiles}`)
     .bind(actor.userId, files.length));
   if (copyFrom) statements.push(db.prepare(`INSERT INTO editorial_guard SELECT 'conflict' WHERE NOT EXISTS
     (SELECT 1 FROM projects WHERE id=? AND archived_at IS NULL)`).bind(copyFrom));
@@ -51,15 +51,9 @@ export async function reserve(db: D1Database, actor: Actor, operation: string, i
   )`).bind(projectId, base.lockVersion, base.draft?.revisionId ?? null, base.draft?.editVersion ?? null));
   const ids = files.map(() => crypto.randomUUID());
   const model = files.findIndex(f => f.kind === "model");
-  for (const [slot, file] of [...files.entries()].sort((a, b) => Number(b[0] === model) - Number(a[0] === model))) {
-    const id = ids[slot];
-    const key = keys(projectId, id, file.mimeType);
-    const source = file.sourceId ?? null;
-    // Resolver por digest solo en destino. Una copia exige el origen explícito autorizado.
-    statements.push(db.prepare(`INSERT INTO media_uploads(id,operation_id,slot,user_id,project_id,mode,
-      base,intent,source_id,asset_id,model_asset_id,kind,original_name,mime_type,size_bytes,sha256,
-      method,pending_key,final_key,status,expires_at)
-      SELECT ?,?,?,?,?,?,?,?,a.id,CASE WHEN ? AND a.id IS NOT NULL THEN a.id ELSE ? END,
+  // Tres SELECT por sentencia (90 parámetros de 100). Insertar el GLB primero
+  // para que el USDZ pueda resolver su identidad incluso si se reutiliza.
+  const selectFile = `SELECT ?,?,?,?,?,?,?,?,a.id,CASE WHEN ? AND a.id IS NOT NULL THEN a.id ELSE ? END,
         (SELECT asset_id FROM media_uploads WHERE operation_id=? AND slot=?),?,?,?,?,?,
         CASE WHEN a.id IS NULL THEN ? WHEN ? THEN 'copy' ELSE 'reuse' END,
         CASE WHEN a.id IS NULL THEN ? END,CASE WHEN a.id IS NULL OR ? THEN ? END,
@@ -67,12 +61,26 @@ export async function reserve(db: D1Database, actor: Actor, operation: string, i
       FROM (SELECT 1) LEFT JOIN assets a ON a.project_id=? AND a.sha256=? AND a.status='ready'
       WHERE (? IS NULL OR a.id=?) AND (a.id IS NULL OR
         (a.kind=? AND a.size_bytes=? AND a.mime_type=? AND EXISTS (
-          SELECT 1 FROM projects WHERE id=a.project_id AND archived_at IS NULL)))`)
-      .bind(id, operation, slot, actor.userId, projectId, copyFrom ? "copy" : base ? "edit" : "new",
+          SELECT 1 FROM projects WHERE id=a.project_id AND archived_at IS NULL)))`;
+  const slots = files.map((_, i) => i).filter(i => i !== model);
+  if (model >= 0) slots.unshift(model);
+  while (slots.length) {
+    const group = slots.splice(0, slots[0] === model ? 1 : 3);
+    const params = group.flatMap(slot => {
+      const file = files[slot], id = ids[slot];
+      const key = keys(projectId, id, file.mimeType);
+      const source = file.sourceId ?? null;
+      // Resolver por digest solo en destino. Una copia exige el origen explícito autorizado.
+      return [id, operation, slot, actor.userId, projectId, copyFrom ? "copy" : base ? "edit" : "new",
         JSON.stringify(base), intent, Number(!copyFrom), id, operation, file.kind === "usdz" ? model : null,
         file.kind, file.originalName, file.mimeType, file.sizeBytes, file.sha256, transfer(file.sizeBytes).method,
         Number(!!copyFrom), key.pending, Number(!!copyFrom), key.final, Number(!copyFrom),
-        source && copyFrom ? copyFrom : projectId, file.sha256, source, source, file.kind, file.sizeBytes, file.mimeType));
+        source && copyFrom ? copyFrom : projectId, file.sha256, source, source, file.kind, file.sizeBytes, file.mimeType];
+    });
+    statements.push(db.prepare(`INSERT INTO media_uploads(id,operation_id,slot,user_id,project_id,mode,
+      base,intent,source_id,asset_id,model_asset_id,kind,original_name,mime_type,size_bytes,sha256,
+      method,pending_key,final_key,status,expires_at)
+      ${group.map(() => selectFile).join(" UNION ALL ")}`).bind(...params));
   }
   statements.push(db.prepare(`INSERT INTO editorial_guard SELECT 'conflict'
     WHERE (SELECT count(*) FROM media_uploads WHERE operation_id=?)<>?`).bind(operation, files.length), select);

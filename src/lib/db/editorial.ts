@@ -1,6 +1,7 @@
 import type { events } from "./schema/projects.ts";
 import type { revisionAssets } from "./schema/assets.ts";
 import { requireAccess, type Actor } from "./access.ts";
+import { limits, maxBytes } from "../storage/contracts.ts";
 import { plainText, projectSlug, type Description, type Version } from "../admin/document.ts";
 
 type Media = Pick<typeof revisionAssets.$inferSelect, "assetId" | "kind" | "position" | "altText"> &
@@ -276,7 +277,8 @@ export async function editProject(db: D1Database, actor: Actor, input: Editorial
         )
         SELECT 'conflict' WHERE EXISTS (
           SELECT count(*) FROM requested j JOIN assets a ON a.id=j.id
-          HAVING sum(a.kind='image')>20 OR sum(a.kind='video')>3 OR sum(a.size_bytes)>524288000
+          HAVING sum(a.kind='image')>${limits.image.count} OR sum(a.kind='video')>${limits.video.count}
+            OR sum(a.size_bytes)>${maxBytes}
         ) AND (EXISTS (SELECT * FROM requested EXCEPT SELECT * FROM previous)
           OR EXISTS (SELECT * FROM previous EXCEPT SELECT * FROM requested))`,
         manifest, action === "draft" ? null : target, projectId);

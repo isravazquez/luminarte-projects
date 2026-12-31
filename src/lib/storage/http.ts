@@ -6,6 +6,7 @@ import { authorizeParts, cancelTransfers, receive, type Store } from "./transfer
 import { verify } from "./verify";
 import { InvalidMedia } from "./inspect";
 import { mediaOrigin } from "./sign";
+import { maxFiles, maxParts } from "./contracts";
 
 export type MediaBindings = {
   MEDIA_ACCOUNT_ID?: string;
@@ -26,12 +27,12 @@ const command = z.discriminatedUnion("action", [
       mimeType: z.string().max(64), sizeBytes: z.int().positive(), sha256: z.string().regex(/^[a-f0-9]{64}$/),
       sourceId: id.optional(), altText: z.string().max(1024).nullable().optional(),
       keepWithNewModel: z.boolean().optional(),
-    })).min(1).max(25),
+    })).min(1).max(maxFiles),
   }) }),
   z.strictObject({ action: z.literal("sign"), id, numbers: z.array(z.int().positive()).min(1).max(4) }),
   z.strictObject({ action: z.literal("receive"), id, parts: z.array(z.strictObject({
     partNumber: z.int().positive(), etag: z.string().min(1).max(256),
-  })).max(28) }),
+  })).max(maxParts) }),
   z.strictObject({ action: z.literal("cancel"), operation: id }),
   z.strictObject({ action: z.literal("verify"), id }),
 ]);

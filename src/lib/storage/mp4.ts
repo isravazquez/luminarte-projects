@@ -88,7 +88,7 @@ function avcConfig(avc: Buffer) {
 async function videoSample(file: Reader, offset: number, length: number, pictures: Set<number>) {
   let picture = false;
   // Las longitudes NAL permiten saltar los datos comprimidos, incluso en fotogramas grandes.
-  for (let i = 0; i < 12 && length; i++) {
+  for (let i = 0; i < 32 && length; i++) {
     check(length >= 5);
     const h = await file.read(offset, Math.min(37, length));
     const n = h.readUInt32BE(), type = h[4] & 31;
@@ -106,29 +106,36 @@ async function videoSample(file: Reader, offset: number, length: number, picture
 
 // Perfil progresivo autocontenido: AVC y, opcionalmente, AAC. No recorrer mdat en JS.
 export async function mp4(file: Reader) {
-  let moov: Buffer | undefined, start = 0, end = 0, boxes = 0;
+  let moov: Buffer | undefined, boxes = 0;
+  const regions: { start: number; end: number }[] = [];
   for (let p = 0; p < file.size;) {
-    check(++boxes <= 32);
+    check(++boxes <= 64, "complexity");
     const h = await file.read(p, Math.min(16, file.size - p));
     const { kind, size, header } = box(h, 0, file.size - p);
     if (!p) {
       check(kind === "ftyp" && size >= header + 8 && size <= 1024 && size % 4 === 0);
       const brands = await file.read(header, size - header);
-      check(/^(isom|iso[2-9]|mp4[12]|avc1|M4V )$/.test(brands.toString("latin1", 0, 4)));
+      // Marca principal o compatible, sin interpretar la versión menor como marca.
+      let compatible = false;
+      for (let i = 0; i < brands.length; i += 4) {
+        if (i !== 4 && /^(isom|iso[2-9]|mp4[12]|avc1|M4V )$/.test(brands.toString("latin1", i, i + 4))) {
+          compatible = true;
+        }
+      }
+      check(compatible, "container");
     } else if (kind === "moov") {
       check(!moov);
       moov = await file.read(p + header, size - header);
     } else if (kind === "mdat") {
-      check(!start && size > header);
-      start = p + header;
-      end = p + size;
+      check(size > header);
+      regions.push({ start: p + header, end: p + size });
     } else {
       // Cajas auxiliares sin intervenir en la selección de pistas ni en los offsets.
       check(["free", "skip", "wide", "uuid"].includes(kind), "container");
     }
     p += size;
   }
-  check(moov && start);
+  check(moov && regions.length);
   const movie = children(moov);
   const mvhd = one(movie, "mvhd", 100);
   check(mvhd[0] <= 1 && mvhd.readUInt32BE(mvhd[0] ? 20 : 12) > 0);
@@ -176,7 +183,7 @@ export async function mp4(file: Reader) {
     const offsets = one(stbl, wide ? "co64" : "stco", 8);
     const chunks = table(offsets, wide ? 8 : 4);
     const mapping = one(stbl, "stsc", 20), changes = table(mapping, 12);
-    let sample = 0, entry = 0, per = 0, last = start;
+    let sample = 0, entry = 0, per = 0, region = 0, last = regions[0].start;
     for (let i = 0; i < chunks; i++) {
       if (entry < changes && mapping.readUInt32BE(8 + entry * 12) === i + 1) {
         per = mapping.readUInt32BE(12 + entry * 12);
@@ -185,6 +192,9 @@ export async function mp4(file: Reader) {
       }
       const offset = wide ? Number(offsets.readBigUInt64BE(8 + i * 8)) : offsets.readUInt32BE(8 + i * 4);
       check(per && offset >= last && sample + per <= count);
+      while (region < regions.length && offset >= regions[region].end) region++;
+      check(region < regions.length && offset >= regions[region].start);
+      const end = regions[region].end;
       last = offset;
       for (let j = 0; j < per; j++, sample++) {
         const length = fixed || sizes.readUInt32BE(12 + sample * 4);

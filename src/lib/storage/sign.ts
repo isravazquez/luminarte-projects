@@ -1,4 +1,5 @@
 import { createHash, createHmac } from "node:crypto";
+import { maxParts } from "./contracts.ts";
 
 export type Signing = { endpoint: string; bucket: string; access: string; secret: string };
 
@@ -26,7 +27,7 @@ export function signPut(config: Signing, key: string, mime: string, bytes: numbe
     (config.bucket !== mediaBucket || !/^https:\/\/[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/.test(origin.origin))) ||
     !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(config.bucket) || !config.access || !config.secret ||
     !/^pending\/[a-f0-9-]{36}$/.test(key) || !Number.isSafeInteger(bytes) || bytes < 1 ||
-    (part && (!part.uploadId || !Number.isInteger(part.number) || part.number < 1 || part.number > 28))) {
+    (part && (!part.uploadId || !Number.isInteger(part.number) || part.number < 1 || part.number > maxParts))) {
     throw new Error("media:configuration");
   }
   const ttl = Math.min(600, expires - Math.floor(now / 1000));

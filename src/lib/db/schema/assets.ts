@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { check, foreignKey, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { user } from "./auth.ts";
 import { projects, revisions } from "./projects.ts";
+import { limits } from "../../storage/contracts.ts";
 
 export const kinds = ["model", "image", "video", "usdz"] as const;
 
@@ -24,10 +25,10 @@ export const assets = sqliteTable("assets", {
   uniqueIndex("asset_content").on(t.projectId, t.sha256).where(sql`${t.status} = 'ready'`),
   index("assets_recent").on(t.projectId, t.createdAt, t.id),
   check("asset_format", sql`typeof(${t.sizeBytes}) = 'integer' and ${t.sizeBytes} > 0 and (
-    (${t.kind} = 'model' and ${t.mimeType} = 'model/gltf-binary' and ${t.sizeBytes} <= 100*1048576)
-    or (${t.kind} = 'usdz' and ${t.mimeType} = 'model/vnd.usdz+zip' and ${t.sizeBytes} <= 100*1048576)
-    or (${t.kind} = 'image' and ${t.mimeType} in ('image/jpeg','image/png','image/webp') and ${t.sizeBytes} <= 12*1048576)
-    or (${t.kind} = 'video' and ${t.mimeType} = 'video/mp4' and ${t.sizeBytes} <= 220*1048576))`),
+    (${t.kind} = 'model' and ${t.mimeType} = 'model/gltf-binary' and ${t.sizeBytes} <= ${limits.model.size}*1048576)
+    or (${t.kind} = 'usdz' and ${t.mimeType} = 'model/vnd.usdz+zip' and ${t.sizeBytes} <= ${limits.usdz.size}*1048576)
+    or (${t.kind} = 'image' and ${t.mimeType} in ('image/jpeg','image/png','image/webp') and ${t.sizeBytes} <= ${limits.image.size}*1048576)
+    or (${t.kind} = 'video' and ${t.mimeType} = 'video/mp4' and ${t.sizeBytes} <= ${limits.video.size}*1048576))`),
   check("asset_status", sql`${t.status} in ('pending','ready','failed')
     and (${t.status} <> 'ready' or ${t.sha256} is not null)
     and (${t.status} = 'ready' or ${t.publicKey} is null)`),

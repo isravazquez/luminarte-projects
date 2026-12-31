@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { keys } from "./contracts.ts";
+import { keys, maxFiles } from "./contracts.ts";
 import { claimDeletion, confirmAbsent, free, quarantine, type Order } from "./quarantine.ts";
 
 const control = "maintenance/7g.json";
@@ -96,7 +96,7 @@ export async function reconcile(db: D1Database, bucket: R2Bucket, options: Optio
     }
     const saved = state ? await state.json<{ until: number; cursor: Cursor }>() : { until: 0, cursor: initial() };
     if (!Number.isSafeInteger(saved.until) || !saved.cursor || !Number.isInteger(saved.cursor.slot) ||
-      saved.cursor.slot < 0 || saved.cursor.slot >= 25 || typeof saved.cursor.mature !== "boolean" ||
+      saved.cursor.slot < 0 || saved.cursor.slot >= maxFiles || typeof saved.cursor.mature !== "boolean" ||
       typeof saved.cursor.retained !== "boolean" ||
       ![saved.cursor.asset, saved.cursor.objects, saved.cursor.operation].every(v => typeof v === "string")) {
       throw Error("maintenance:state");
@@ -305,14 +305,14 @@ export async function reconcile(db: D1Database, bucket: R2Bucket, options: Optio
     // Grupo entero o nada; no perder la procedencia antes de retirar los residuos.
     const rows = (await db.prepare(`SELECT * FROM media_uploads WHERE operation_id=(
       SELECT operation_id FROM media_uploads WHERE operation_id${progress.slot ? ">=" : ">"}? ORDER BY operation_id LIMIT 1)
-      ORDER BY slot LIMIT 26`).bind(progress.operation).all<Upload>()).results;
+      ORDER BY slot LIMIT ${maxFiles + 1}`).bind(progress.operation).all<Upload>()).results;
     const mature = rows.every(r => Math.max(r.updated_at, r.expires_at) + week <= now);
     const start = rows[0]?.operation_id === progress.operation && mature === progress.mature ? progress.slot : 0;
     if (!start) progress.retained = false;
     progress.mature = mature;
     progress.slot = 0;
     progress.operation = rows[0]?.operation_id ?? "";
-    if (!rows.length || rows.length > 25 || rows.some(r => active.includes(r.status))) return;
+    if (!rows.length || rows.length > maxFiles || rows.some(r => active.includes(r.status))) return;
     // Identidades terminales inmutables. Tras caducar todas las firmas, revisar
     // como máximo diez posiciones por turno antes de purgar el grupo completo.
     const candidates = new Set<string>();

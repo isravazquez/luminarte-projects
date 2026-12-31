@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { crc32 } from "node:zlib";
-import { MiB } from "./contracts.ts";
+import { limits, maxMetadata, MiB } from "./contracts.ts";
 
 export class InvalidMedia extends Error {
   constructor(reason = "structure") { super(`media:${reason}`); }
@@ -33,13 +33,13 @@ export function reader(bucket: R2Bucket, source: R2Object): Reader {
   const range = (offset: number, length: number) => {
     check(Number.isSafeInteger(offset) && Number.isSafeInteger(length) &&
       offset >= 0 && length > 0 && offset + length <= source.size);
-    check(++calls <= 64, "complexity");
+    check(++calls <= 128, "complexity");
     return pinned(bucket, source, { offset, length });
   };
   return {
     size: source.size,
     async read(offset, length) {
-      check(length <= MiB && (metadata += length) <= 3 * MiB, "complexity");
+      check(length <= maxMetadata && (metadata += length) <= 2 * maxMetadata, "complexity");
       const object = await range(offset, length);
       const bytes = Buffer.alloc(length);
       let pos = 0;
@@ -52,11 +52,11 @@ export function reader(bucket: R2Bucket, source: R2Object): Reader {
       return bytes;
     },
     async stream(offset, length) {
-      check((scanned += length) <= 24 * MiB, "complexity");
+      check((scanned += length) <= 2 * limits.image.size * MiB, "complexity");
       return (await range(offset, length)).body;
     },
     async crc(offset, length, initial) {
-      check((scanned += length) <= 12 * MiB, "complexity");
+      check((scanned += length) <= 2 * limits.image.size * MiB, "complexity");
       const object = await range(offset, length);
       let sum = initial, bytes = 0;
       for await (const chunk of object.body) {
