@@ -24,7 +24,7 @@ const galleryItems = [
 ];
 // WhatsApp previews are more reliable with png/jpg than avif for fallback OG images.
 const coverImage = project.cover ?? imageUrls[0] ?? "/favicon.png";
-const videoPoster = coverImage;
+const videoPoster = project.cover ?? imageUrls[0] ?? "";
 
 const metaTitle = `Propuesta | ${title} | LuminArte`;
 const metaDescription = (
@@ -87,49 +87,27 @@ const shareUrl = Astro.url.origin + Astro.url.pathname;
         </p>
       </div>
 
-      <div class="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(280px,0.75fr)]">
-        <div class="rounded-2xl border border-white/10 bg-black/20 p-3">
-          {
-            glbUrl || editorTemplate ? (
-              <ModelViewer
-                iosSrc={project.usdz}
-                url={glbUrl ?? undefined}
-                initialBloom={project.bloom}
-                name={title}
-                isInteractive={true}
-                height="min(62vh, 560px)"
-                analyticsProjectSlug={slug}
-                analyticsProjectName={title}
-              />
-            ) : (
-              <div class="flex min-h-[320px] flex-col items-center justify-center rounded-xl border border-dashed border-white/20 bg-white/[0.03] px-5 text-center">
-                <p class="text-lg font-semibold">Modelo 3D no disponible por ahora</p>
-                <p class="mt-2 max-w-sm text-sm text-white/75">
-                  Esta propuesta aún no incluye el archivo 3D. Escríbenos por WhatsApp y
-                  te compartimos una actualización o alternativas visuales.
-                </p>
-                <a
-                  href={buildWhatsAppLink("info", subject, slug)}
-                  data-track-whatsapp
-                  data-whatsapp-intent="info"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="btn-press btn-secondary mt-5 text-sm"
-                >
-                  Solicitar actualización
-                </a>
-              </div>
-            )
-          }
-        </div>
+      <div class="proposal-flow" data-has-model={glbUrl ? "yes" : "no"}>
+        {(glbUrl || editorTemplate) && <div data-viewer-panel class="rounded-2xl border border-white/10 bg-black/20 p-3">
+          <ModelViewer
+            iosSrc={project.usdz}
+            url={glbUrl ?? undefined}
+            initialBloom={project.bloom}
+            name={title}
+            isInteractive={true}
+            height="min(62vh, 560px)"
+            analyticsProjectSlug={slug}
+            analyticsProjectName={title}
+          />
+        </div>}
 
         <aside class="flex flex-col gap-4 rounded-2xl border border-white/10 bg-black/15 p-4">
-          <div class="rounded-xl border border-white/10 bg-white/[0.045] p-4">
+          <div data-model-help class="rounded-xl border border-white/10 bg-white/[0.045] p-4">
             <p class="text-xs font-semibold uppercase tracking-[0.16em] text-white/70">
               Cómo revisar esta propuesta
             </p>
             <ul class="mt-3 space-y-2 text-sm leading-6 text-white/85">
-              <li>Revisa el modelo 3D y las imágenes.</li>
+              <li>Gira el modelo 3D para verlo desde distintos ángulos.</li>
               <li>Valida si la propuesta cumple lo que necesitas.</li>
               <li>Escríbenos por WhatsApp para aprobar o pedir cambios.</li>
             </ul>
@@ -173,8 +151,6 @@ const shareUrl = Astro.url.origin + Astro.url.pathname;
             </p>
           </div>
         </aside>
-      </div>
-
       {
         description && (
           <section class="mt-6 rounded-2xl border border-white/10 bg-white/[0.04] p-4 md:p-5">
@@ -204,6 +180,7 @@ const shareUrl = Astro.url.origin + Astro.url.pathname;
         projectSlug={slug}
         projectName={title}
       />
+      </div>
 
       <ShareButton
         title={shareTitle}
@@ -241,3 +218,14 @@ const shareUrl = Astro.url.origin + Astro.url.pathname;
     })();
   </script>
 </BaseLayout>
+<style is:global>
+  .proposal-flow { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .proposal-flow > aside, .proposal-flow > [data-viewer-panel] { margin-top: 1.25rem; }
+  .proposal-flow[data-has-model="no"] :is([data-viewer-panel], [data-model-help]) { display: none; }
+  .proposal-flow[data-has-model="no"] > aside { order: 2; }
+  .proposal-flow[data-has-model="no"] > [data-gallery-root] { order: -1; }
+  @media (min-width: 64rem) {
+    .proposal-flow[data-has-model="yes"] { grid-template-columns: minmax(0,1.45fr) minmax(280px,0.75fr); column-gap: 1.25rem; }
+    .proposal-flow > section { grid-column: 1 / -1; }
+  }
+</style>

@@ -1,5 +1,6 @@
 import { cover, type Draft, type Kind, type Media, type Original } from "./preview";
-import { MiB, limits } from "../../../lib/storage/contracts";
+import { MiB, limits, maxBytes, maxMetadata } from "../../../lib/storage/contracts";
+import { sha256 } from "@noble/hashes/sha2.js";
 
 const labels = { model: "Modelo 3D", image: "Fotografías", video: "Videos" };
 const accept = { model: ".glb", image: ".jpg,.jpeg,.webp,.png", video: ".mp4", usdz: ".usdz" };
@@ -24,6 +25,17 @@ export async function digest(bytes: ArrayBuffer) {
   const hash = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
 }
+export async function fileDigest(file: Blob, check = () => {}) {
+  if (file.size <= 8 * MiB) return digest(await file.arrayBuffer());
+  const hash = sha256.create();
+  try {
+    for (let offset = 0; offset < file.size; offset += MiB) {
+      check();
+      hash.update(new Uint8Array(await file.slice(offset, offset + MiB).arrayBuffer()));
+    }
+    return Array.from(hash.digest(), b => b.toString(16).padStart(2, "0")).join("");
+  } finally { hash.destroy(); }
+}
 export async function restoreMedia(saved: Draft, work: Draft, files: File[]) {
   const known = originals(work);
   const restored = originals(saved);
@@ -37,7 +49,7 @@ export async function restoreMedia(saved: Draft, work: Draft, files: File[]) {
     const i = files.findIndex(file => file.name === item.name && file.size === item.sizeBytes);
     if (i < 0) return false;
     const [file] = files.splice(i, 1);
-    if (item.sha256 && item.sha256 !== await digest(await file.arrayBuffer())) return false;
+    if (item.sha256 && item.sha256 !== await fileDigest(file)) return false;
     if (kind === "model") (item as Media).emissive = await analyze(file);
     item.file = file;
     item.url = localURL(file);
@@ -61,7 +73,7 @@ async function analyze(file: File) {
   const header = new DataView(await file.slice(0, 20).arrayBuffer());
   const size = header.getUint32(12, true);
   if (header.getUint32(0, true) !== 0x46546c67 || header.getUint32(4, true) !== 2 ||
-      header.getUint32(8, true) !== file.size || size > file.size - 20 || size > 8 * 1024 * 1024 ||
+      header.getUint32(8, true) !== file.size || size > file.size - 20 || size > maxMetadata ||
       header.getUint32(16, true) !== 0x4e4f534a) throw Error("GLB no válido");
   const json = JSON.parse(await file.slice(20, 20 + size).text(), (key, value: unknown) => {
     if (/^(uri|url|__proto__|constructor|prototype)$/i.test(key)) throw Error("Recurso externo");
@@ -114,6 +126,9 @@ export function mediaEditor({ get, change, notify, open, action, inspect, releas
       const all = [...kinds, "usdz" as const];
       const replacingKind = target === "usdz" ? target : target?.kind;
       const counts = { model: 0, image: 0, video: 0, usdz: 0 };
+      const known = originals(draft).map(entry => entry.item);
+      const sums = new Map<Original, string>();
+      let duplicates = 0;
       for (const { kind } of originals(draft)) counts[kind]++;
       if (replacingKind) counts[replacingKind]--;
       for (const file of files) {
@@ -121,18 +136,30 @@ export function mediaEditor({ get, change, notify, open, action, inspect, releas
         const kind = all.find(k => extension && accept[k].split(",").includes(extension));
         if (!kind || (target && kind !== replacingKind)) return notify("Elige un archivo de un tipo compatible");
         if (!file.size || file.size > limits[kind].size * MiB) return notify(`Archivo vacío o mayor de ${limits[kind].size} MB`);
+        // Comparar bytes sólo cuando coincide el tamaño. No gastar cupo ni sustituir la portada.
+        const candidates = known.filter(item => item.sizeBytes === file.size);
+        const sum = candidates.length ? await fileDigest(file) : undefined;
+        let duplicate = false;
+        for (const other of candidates) {
+          if (!other.sha256 && other.file && !sums.has(other)) sums.set(other, await fileDigest(other.file));
+          if (sum && sum === (other.sha256 ?? sums.get(other))) { duplicate = true; break; }
+        }
+        if (duplicate) { duplicates++; continue; }
         if (++counts[kind] > limits[kind].count) {
-          return notify(kind === "image" ? "Puedes incluir hasta 20 fotos" : kind === "video" ?
-            "Puedes incluir hasta 3 videos" : "Ya hay uno. Usa Sustituir en su menú.");
+          return notify(kind === "image" ? `Puedes incluir hasta ${limits.image.count} fotos` : kind === "video" ?
+            `Puedes incluir hasta ${limits.video.count} videos` : "Ya hay uno. Usa Sustituir en su menú.");
         }
         const emissive = kind === "model" ? await analyze(file) : undefined;
         if (get() !== draft) return;
         const url = localURL(file);
         const mimeType = extension === ".webp" ? "image/webp" : extension === ".png" ? "image/png" : limits[kind].mime[0];
-        const item = { id: crypto.randomUUID(), name: file.name, url, file, sizeBytes: file.size, mimeType };
+        const item = { id: crypto.randomUUID(), name: file.name, url, file, sizeBytes: file.size, mimeType, sha256: sum };
+        known.push(item);
         if (kind === "usdz") apple = item;
         else additions.push({ ...item, kind, emissive });
       }
+      if (duplicates) notify(duplicates === 1 ? "Se omitió un archivo duplicado." : `Se omitieron ${duplicates} archivos duplicados.`);
+      if (!additions.length && !apple) return;
       const model = replacement ?? additions.find(m => m.kind === "model") ?? existing;
       if (apple && !model) return notify("Añade el GLB antes o junto con el USDZ");
       function apply(attached?: Original) {
@@ -150,8 +177,9 @@ export function mediaEditor({ get, change, notify, open, action, inspect, releas
           next[index] = { ...model, usdz: attached };
         }
         const total = originals({ ...draft, media: next }).reduce((sum, { item }) => sum + (item.sizeBytes ?? 0), 0);
-        if (total > 500 * MiB) return notify("El conjunto supera 500 MB. Elige archivos más ligeros.");
+        if (total > maxBytes) return notify(`El conjunto supera ${weight(maxBytes)}. Elige archivos más ligeros.`);
         if (previous && draft.cover === previous.id) draft.cover = substitute.id;
+        for (const [item, hash] of sums) item.sha256 = hash;
         draft.media = next.sort((a, b) => kinds.indexOf(a.kind) - kinds.indexOf(b.kind));
         change();
       }
@@ -197,7 +225,7 @@ export function mediaEditor({ get, change, notify, open, action, inspect, releas
     container.replaceChildren();
     const total = originals(draft).reduce((sum, { item }) => sum + (item.sizeBytes ?? 0), 0);
     document.getElementById("weight")!.textContent = total ?
-      `${weight(total)} de 500 MB${total >= 200 * MiB ? " · La propuesta puede tardar en cargar" : ""}` : "";
+      `${weight(total)} de ${weight(maxBytes)}${total >= 200 * MiB ? " · La propuesta puede tardar en cargar" : ""}` : "";
     function size(row: DocumentFragment, item: Original, kind: keyof typeof heavy) {
       const text = row.querySelector<HTMLElement>(".size")!;
       if (!item.sizeBytes) return;

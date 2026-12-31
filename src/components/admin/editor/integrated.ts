@@ -1,4 +1,5 @@
 import { projectSlug } from "@lib/admin/document";
+import { recoveryMs } from "@lib/storage/contracts";
 import type { EditorData } from "@lib/admin/editor";
 import { recover, visualEditor } from "./description";
 import { mediaEditor, originals, releaseUnused, restoreMedia } from "./media";
@@ -110,7 +111,6 @@ if (!data.base) {
 }
 const key = `luminarte.editor.v1.${userId}.${data.id}`;
 const uploads = uploadSession(`${key}.upload`, userId);
-const lifetime = 60 * 60 * 1000;
 function forget() {
   uploads.forget();
   $("recover").hidden = true;
@@ -127,7 +127,7 @@ function checkpoint() {
   if (!dirty) return forget();
   try {
     sessionStorage.setItem(key, JSON.stringify({
-      name: work.name, lines: work.description, base: data.base, expires: Date.now() + lifetime,
+      name: work.name, lines: work.description, base: data.base, expires: Date.now() + recoveryMs,
       layout: { ...work, description: [], media: work.media.map(({ file, url, usdz, ...item }) => ({
         ...item, usdz: usdz && { ...usdz, file: undefined, url: undefined },
       })) },
@@ -276,8 +276,7 @@ async function save(copy = false) {
     if (error instanceof DOMException && error.name === "AbortError") return notify("Subida cancelada. Conservas tus cambios.");
     if (error instanceof TransferError && error.status === 409 && !copy) return conflict();
     if (error instanceof TransferError && [401, 403].includes(error.status)) {
-      open("Acceso no disponible", "Conserva esta pestaña y vuelve a iniciar sesión con la misma cuenta.");
-      action("Abrir acceso", () => window.open("/login", "_blank", "noopener"));
+      lockEditor();
       return;
     }
     if (error instanceof TransferError || error instanceof FileProblem) {
@@ -316,8 +315,7 @@ async function publish() {
     });
     const result = await response.json().catch(() => null) as Record<string, unknown> | null;
     if (response.status === 401 || response.status === 403) {
-      open("Acceso no disponible", "Vuelve a iniciar sesión con la misma cuenta.");
-      action("Abrir acceso", () => window.open("/login", "_blank", "noopener"));
+      lockEditor();
       return;
     }
     if (response.status === 409 && result?.code === "conflict") return conflict();
@@ -400,17 +398,44 @@ window.addEventListener("beforeunload", event => {
 window.addEventListener("pageshow", event => {
   if (event.persisted) { leaving = true; location.reload(); }
 });
-const remaining = data.expiresAt - Date.now();
-if (remaining > 60000) window.setTimeout(() => {
-  if (dirty) notify("Tu sesión termina en un minuto. Guarda los cambios.");
-}, remaining - 60000);
-window.setTimeout(() => {
+const expired = $<HTMLDialogElement>("expired");
+expired.oncancel = event => event.preventDefault();
+let warning: number, expiry: number;
+function lockEditor() {
+  clearTimeout(warning);
+  clearTimeout(expiry);
+  if (dirty) checkpoint();
   if (!data.base && (dirty || !$("recover").hidden)) {
     try { sessionStorage.setItem(resume, data.id); } catch { /* Sin almacenamiento. */ }
   }
-  leaving = true;
-  location.replace("/login");
-}, Math.max(0, remaining));
+  if (!expired.open) expired.showModal();
+}
+function schedule(expiresAt: number) {
+  const remaining = expiresAt - Date.now();
+  if (remaining > 0) warning = window.setTimeout(() => {
+    notify("Tu sesión termina en menos de 10 minutos. Guarda los cambios.");
+  }, Math.max(0, remaining - 600000));
+  expiry = window.setTimeout(lockEditor, Math.max(0, remaining));
+}
+$("resume-edit").onclick = async () => {
+  const button = $("resume-edit");
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/auth/session", { cache: "no-store", redirect: "error" });
+    const user = response.ok ? await response.json() as { id: string; expiresAt: number } : null;
+    if (!user || user.id !== userId || !Number.isFinite(user.expiresAt) || user.expiresAt <= Date.now()) {
+      expired.querySelector("p")!.textContent = "Inicia sesión con la cuenta que abrió este proyecto y vuelve a intentarlo.";
+      return;
+    }
+    try { sessionStorage.removeItem(resume); } catch { /* Sin almacenamiento. */ }
+    schedule(user.expiresAt);
+    expired.close();
+    notify("Sesión recuperada. Ya puedes guardar.");
+  } catch {
+    expired.querySelector("p")!.textContent = "No se pudo comprobar la sesión. Revisa la conexión y vuelve a intentarlo.";
+  } finally { button.disabled = false; }
+};
+schedule(data.expiresAt);
 update();
 offerRecovery();
 try {

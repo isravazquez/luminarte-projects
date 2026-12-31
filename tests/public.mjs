@@ -54,7 +54,7 @@ for (const [slug, model, photos, videos] of [
   }
   if (slug === "vacio") assert.ok(summary.startsWith("Revisa la propuesta de Propuesta LU · vacio"));
   assert.ok(!html.includes(`local-${slug}`), "Identificador de la fuente en el HTML");
-  if (videos) assert.ok(html.includes(`data-gallery-poster="${photos ? cover : "/favicon.png"}"`));
+  if (videos) assert.ok(html.includes(`data-gallery-poster="${photos ? cover : ""}"`));
 
   const items = Array.from({ length: photos }, (_, i) => asset(`image-${i + 1}.svg`));
   if (videos) items.push(asset("test.mp4"));
@@ -76,7 +76,8 @@ for (const [slug, model, photos, videos] of [
     assert.match(html, /<model-viewer\b[^>]*\bar\b[^>]*ar-modes="scene-viewer quick-look"[^>]*ar-placement="wall"/);
     assert.match(html, /<selective-bloom-effect\b[^>]*strength="0.9"[^>]*radius="0.35"[^>]*threshold="0.16"/);
   } else {
-    assert.ok(!html.includes("<model-viewer") && html.includes("Modelo 3D no disponible"));
+    assert.ok(!html.includes("<model-viewer") && !html.includes("Modelo 3D no disponible"));
+    assert.ok(html.includes('data-has-model="no"'));
   }
   console.log(`OK ${slug}`);
 }

@@ -89,6 +89,12 @@ const { data, nonce } = Astro.props;
     <form method="dialog" class="flex"><b id="dialog-title"></b><button class="plain" aria-label="Cerrar"><Icon name="close"/></button></form>
     <div id="content"></div>
   </dialog>
+  {data && <dialog id="expired" aria-labelledby="expired-title">
+    <b id="expired-title">Tu sesión terminó</b>
+    <p role="status">Tus cambios siguen en esta pestaña. Inicia sesión con la misma cuenta y vuelve aquí.</p>
+    <a href="/login" target="_blank" rel="noopener">Iniciar sesión en otra pestaña</a>
+    <button class="primary" id="resume-edit">Continuar editando</button>
+  </dialog>}
   {data && <Distribution />}
   <div id="feedback" role="status"></div>
 </Page>

@@ -50,12 +50,23 @@ try {
   await p.goto(local + "/login");
   await p.click("form button");
   await p.waitForSelector("#rows");
+  if (size === 32) {
+    await p.goto(local + "/admin/projects?view=archived");
+    await p.click("#maintenance summary");
+    await p.click("#maintenance button:text-is('Simular revisión')");
+    await p.waitForSelector("#maintenance [role=status]:text('Simulación sin cambios')");
+    await p.click("#maintenance button:text-is('Aplicar un lote')");
+    await p.waitForSelector("#maintenance [role=status]:text('Lote aplicado')");
+  }
   await p.goto(local + "/admin/projects/new");
   await p.fill("#name", "Prueba multimedia");
   await choose("#drop", fixture("scene-usda.usdz"));
   await p.waitForSelector("#feedback:text('Añade el GLB')");
   await choose("#drop", [fixture("scene-usda.usdz"), first, fixture("red.jpg"), fixture("clip.mp4")]);
   await p.waitForSelector(".bloom input:visible");
+  await choose("#drop", fixture("red.jpg"));
+  await p.waitForSelector("#feedback:text('duplicado')");
+  assert.equal((await names()).filter(n => n === "red.jpg").length, 1);
   await p.click(".bloom input:visible");
   await p.evaluate(async () => {
     const source = document.querySelector(".thumbnail img").src;
@@ -72,6 +83,19 @@ try {
   await select("Mover arriba");
   await p.click('[aria-label="Portada: red.jpg"]');
   assert.equal(writes, 0);
+  if (size === 32) {
+    await p.route("**/api/media/uploads", r => r.fulfill({ status: 401 }), { times: 1 });
+    await p.click("#save");
+    await p.waitForSelector("#expired");
+    await p.route("**/api/auth/session", r => r.fulfill({
+      json: { id: "other", expiresAt: Date.now() + 600000 },
+    }), { times: 1 });
+    await p.click("#resume-edit");
+    await p.waitForSelector("#expired p:text('la cuenta que abrió')");
+    await p.click("#resume-edit");
+    await p.waitForSelector("#expired", { state: "hidden" });
+    assert.equal(await p.inputValue("#name"), "Prueba multimedia");
+  }
   await save();
   assert.equal(writes, 5);
   await p.reload();

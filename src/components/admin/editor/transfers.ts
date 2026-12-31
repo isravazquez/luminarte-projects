@@ -49,7 +49,8 @@ async function post<T>(user: string, body: unknown, signal: AbortSignal): Promis
   const response = await fetch("/api/media/uploads", {
     method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store",
     headers: { "Content-Type": "application/json", "X-Editor-User": user },
-    body: JSON.stringify(body), signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+    body: JSON.stringify(body), signal: AbortSignal.any([signal, AbortSignal.timeout(
+      body && typeof body === "object" && "action" in body && body.action === "verify" ? 120000 : 30000)]),
   }).catch(() => { signal.throwIfAborted(); throw new TransferError(0); });
   if (!response.ok) {
     const info = response.status === 422 ? await response.json().catch(() => null) : null;

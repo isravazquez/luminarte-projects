@@ -82,6 +82,9 @@ iframe { position: absolute; inset: 0; border: 0; transform-origin: top left; }
 .phone .screen { max-width: 390px; max-height: 844px; border-radius: 24px; }
 .switch-bar { display: none; }
 dialog { max-height: 88dvh; }
+#expired::backdrop { background: var(--side, #171717); }
+#expired p { line-height: 1.6; }
+#expired a { display: block; margin: 16px 0; text-decoration: underline; }
 #content { display: grid; gap: 8px; margin-top: 14px; }
 #content p { line-height: 1.6; margin: 0 0 10px; overflow-wrap: anywhere; }
 #content button { overflow-wrap: anywhere; min-height: 42px; }

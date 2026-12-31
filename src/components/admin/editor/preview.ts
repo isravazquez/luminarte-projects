@@ -44,9 +44,7 @@ export function preview(get: () => Draft, inspect: (media: Media) => void, notif
     const viewer = root.querySelector<HTMLElement>("model-viewer")!;
     const shell = root.querySelector<HTMLElement>("[data-model-shell]")!;
     const bloom = shell.querySelector<HTMLButtonElement>("[data-model-bloom-toggle]")!;
-    const fallback = doc.createElement("div");
-    fallback.style.cssText = "min-height:320px;display:grid;place-items:center;text-align:center";
-    shell.parentNode!.insertBefore(fallback, shell);
+    const flow = root.querySelector<HTMLElement>("[data-has-model]")!;
     viewer.removeAttribute("ar");
     shell.querySelector('[slot="ar-button"]')?.remove();
     doc.querySelectorAll("a").forEach(a => a.removeAttribute("href"));
@@ -96,16 +94,7 @@ export function preview(get: () => Draft, inspect: (media: Media) => void, notif
       if (!media) return;
       const model = draft.media.find(m => m.kind === "model" && m.url);
       const poster = cover(draft);
-      shell.style.display = model ? "" : "none";
-      (shell.nextElementSibling as HTMLElement).style.display = model ? "" : "none";
-      fallback.style.display = model ? "none" : "grid";
-      fallback.replaceChildren();
-      if (!model && poster?.url) {
-        const img = doc.createElement("img");
-        img.src = poster.url;
-        img.alt = poster.name;
-        fallback.appendChild(img);
-      } else if (!model) fallback.textContent = "Modelo 3D no disponible por ahora";
+      flow.dataset.hasModel = model ? "yes" : "no";
       if (!model) viewer.removeAttribute("src");
       if (model?.usdz?.url) viewer.setAttribute("ios-src", model.usdz.url);
       else viewer.removeAttribute("ios-src");

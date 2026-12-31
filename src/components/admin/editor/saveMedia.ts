@@ -1,5 +1,5 @@
-import { type Intent, type FileSpec, validateFiles } from "../../../lib/storage/contracts";
-import { digest, originals, weight } from "./media";
+import { type Intent, type FileSpec, validateFiles, recoveryMs } from "../../../lib/storage/contracts";
+import { digest, fileDigest, originals, weight } from "./media";
 import type { Draft } from "./preview";
 import { transferMedia, TransferError } from "./transfers";
 
@@ -51,30 +51,39 @@ export function uploadSession(key: string, userId: string) {
     const check = () => { if (stopped) throw new DOMException("Cancelado", "AbortError"); };
     const files: FileSpec[] = [];
     try {
-      const hashes = new Set<string>();
-      for (const { item, kind, altText } of list) {
+      const hashes = new Map<string, string>();
+      const duplicates = new Set<string>();
+      let cover = work.cover;
+      for (let i = 0; i < list.length; i++) {
+        const { item, kind, altText } = list[i];
         check();
         total.textContent = `Preparando ${files.length + 1} de ${list.length}`;
         current.textContent = item.name;
-        const sha256 = item.sha256 ?? (item.file && await digest(await item.file.arrayBuffer()));
+        const sha256 = item.sha256 ?? (item.file && await fileDigest(item.file, check));
         if (!sha256 || !item.mimeType || !item.sizeBytes) throw new FileProblem(`Vuelve a elegir ${item.name}.`);
-        if (hashes.has(sha256)) throw new FileProblem(`${item.name} está repetido. Deja una sola copia.`);
+        const kept = hashes.get(sha256);
+        if (kept && (kind === "image" || kind === "video")) {
+          if (cover === item.id) cover = kept;
+          duplicates.add(item.id);
+          list.splice(i--, 1);
+          continue;
+        }
         item.sha256 = sha256;
-        hashes.add(sha256);
+        hashes.set(sha256, item.id);
         files.push({ kind, originalName: item.name, mimeType: item.mimeType, sizeBytes: item.sizeBytes,
           sha256, sourceId: item.file ? undefined : item.id, altText, keepWithNewModel: item.keepWithNewModel });
       }
       try { validateFiles(files); }
       catch { throw new FileProblem("Revisa los nombres, la cantidad y el peso de los archivos."); }
       const input: Intent = { ...command, files,
-        coverSlot: work.cover ? list.findIndex(({ item }) => item.id === work.cover) : null };
+        coverSlot: cover ? list.findIndex(({ item }) => item.id === cover) : null };
       const fingerprint = await digest(new TextEncoder().encode(JSON.stringify(input)).buffer);
       check();
       if (pending?.fingerprint !== fingerprint) {
         if (previous) await previous.cancel().catch(() => undefined);
         check();
         pending = { fingerprint, operation: crypto.randomUUID(), projectId: command.projectId, copy: !!command.copyFrom };
-        try { sessionStorage.setItem(key, JSON.stringify({ ...pending, expires: Date.now() + 3600000 })); }
+        try { sessionStorage.setItem(key, JSON.stringify({ ...pending, expires: Date.now() + recoveryMs })); }
         catch { /* Reintento en memoria. */ }
       }
       checkpoint();
@@ -102,6 +111,8 @@ export function uploadSession(key: string, userId: string) {
       });
       if (!receipt?.revisionId || !Number.isInteger(receipt.editVersion) || !Number.isInteger(receipt.lockVersion) ||
           ids.length !== list.length || ids.some(id => !id)) throw Error("Guardado sin confirmar");
+      work.cover = cover;
+      if (duplicates.size) work.media = work.media.filter(m => !duplicates.has(m.id));
       list.forEach(({ item }, i) => {
         if (work.cover === item.id) work.cover = ids[i];
         item.id = ids[i];
