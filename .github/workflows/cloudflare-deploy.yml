@@ -22,6 +22,10 @@ on:
         description: Read-only comparison of synthetic multipart receipts with private R2
         type: boolean
         default: false
+      reset_once:
+        description: Temporary pre-launch inventory or confirmed reset
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -44,8 +48,14 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - run: node validation/inspect-uploads.mjs
+      - if: startsWith(inputs.reset_once, 'reset:')
+        run: npm ci --ignore-scripts --no-fund --no-audit
+      - run: |
+          if [ -z "$RESET_ONCE" ]; then node validation/inspect-uploads.mjs
+          else node ops/reset.mjs; fi
         env:
+          RESET_ONCE: ${{ inputs.reset_once }}
+          GH_TOKEN: ${{ github.token }}
           D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
