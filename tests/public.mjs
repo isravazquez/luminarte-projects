@@ -54,7 +54,8 @@ for (const [slug, model, photos, videos] of [
   }
   if (slug === "vacio") assert.ok(summary.startsWith("Revisa la propuesta de Propuesta LU · vacio"));
   assert.ok(!html.includes(`local-${slug}`), "Identificador de la fuente en el HTML");
-  if (videos) assert.ok(html.includes(`data-gallery-poster="${photos ? cover : ""}"`));
+  if (videos && photos) assert.ok(html.includes(`data-gallery-poster="${cover}"`));
+  if (videos && !photos) assert.doesNotMatch(html, /<(?:button|video)\b[^>]*\s(?:data-gallery-)?poster(?:=|\s|>)/);
 
   const items = Array.from({ length: photos }, (_, i) => asset(`image-${i + 1}.svg`));
   if (videos) items.push(asset("test.mp4"));

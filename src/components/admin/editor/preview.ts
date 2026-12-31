@@ -112,7 +112,7 @@ export function preview(get: () => Draft, inspect: (media: Media) => void, notif
         button.setAttribute("aria-label", `Abrir ${item.name}`);
         const element = button.querySelector<HTMLImageElement | HTMLVideoElement>("img, video")!;
         element.src = item.url;
-        if (item.kind === "video") element.setAttribute("poster", poster?.url ?? "");
+        if (item.kind === "video" && poster?.url) element.setAttribute("poster", poster.url);
         else element.setAttribute("alt", item.name);
         button.addEventListener("click", event => {
           event.stopPropagation();

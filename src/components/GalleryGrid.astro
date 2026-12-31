@@ -44,7 +44,7 @@ const {
             data-gallery-index={index}
             data-gallery-src={item.url}
             data-gallery-type={item.type}
-            data-gallery-poster={item.type === "video" ? videoPoster : ""}
+            data-gallery-poster={item.type === "video" && videoPoster ? videoPoster : undefined}
             data-gallery-alt={`${item.type === "video" ? "Video" : "Referencia visual"} ${index + 1} de ${title}`}
             class="group block overflow-hidden rounded-2xl border border-white/10 bg-black/20 text-left cursor-pointer"
             aria-label={`Abrir ${item.type === "video" ? "video" : "imagen"} ${index + 1} en pantalla completa`}
@@ -54,7 +54,7 @@ const {
                 item.type === "video" ? (
                   <video
                     src={item.url}
-                    poster={videoPoster}
+                    poster={videoPoster || undefined}
                     muted
                     playsinline
                     preload="metadata"
