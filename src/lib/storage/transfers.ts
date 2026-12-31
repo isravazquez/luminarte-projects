@@ -81,35 +81,34 @@ export async function receive(db: D1Database, actor: Actor, bucket: R2Bucket, id
     !/^[a-zA-Z0-9._+/=-]{1,256}$/.test(p.etag))) throw new Error("media:parts");
   // HEAD también recupera una finalización de R2 cuya respuesta no llegó a D1.
   let object = await bucket.head(row.pending_key);
-  let completed = false;
+  let receipt: R2Object | undefined;
   if (!object && row.multipart_id && row.status === "uploading") {
     try {
       object = await bucket.resumeMultipartUpload(row.pending_key, row.multipart_id).complete(parts);
-      completed = true;
+      receipt = object;
     } catch (error) {
       object = await bucket.head(row.pending_key);
       if (!object) throw error;
     }
   }
+  // En R2 real complete() puede omitir el MIME aunque esté almacenado.
+  // No inferirlo de la reserva. Leer el objeto persistido fuera del catch
+  // de complete(): una lectura fallida no se trata como finalización exitosa.
+  if (receipt && !receipt.httpMetadata?.contentType) object = await bucket.head(row.pending_key);
   if (!object) throw new Error("media:missing");
-  return record(db, actor, row, object, completed ? bucket : undefined);
+  return record(db, actor, row, object, receipt);
 }
 
-async function record(db: D1Database, actor: Actor, row: Pending, object: R2Object, bucket?: R2Bucket) {
+async function record(db: D1Database, actor: Actor, row: Pending, object: R2Object, receipt?: R2Object) {
   const id = row.id;
-  if (object.size !== row.size_bytes || object.httpMetadata?.contentType !== row.mime_type ||
-    (row.etag && row.etag !== object.etag)) {
-    // Sólo indicadores, nunca claves, ETags, firmas o contenidos de archivos.
-    const fields = (value: R2Object) => [
-      value.size !== row.size_bytes && "size",
-      !value.httpMetadata?.contentType ? "no_mime" : value.httpMetadata.contentType !== row.mime_type && "mime",
-      row.etag && row.etag !== value.etag && "etag",
-    ].filter(Boolean).join("+") || "ok";
-    let reason = `head:${fields(object)}`;
-    if (bucket) {
-      const stored = await bucket.head(row.pending_key).catch(() => null);
-      reason = `complete:${fields(object)},head:${stored ? fields(stored) : "missing"}`;
-    }
+  const reason = [
+    (object.size !== row.size_bytes || (receipt && receipt.size !== object.size)) && "size",
+    !object.httpMetadata?.contentType ? "no_mime" : object.httpMetadata.contentType !== row.mime_type && "mime",
+    (!object.etag || (row.etag && row.etag !== object.etag) || (receipt?.etag && receipt.etag !== object.etag)) && "etag",
+    (object.key !== row.pending_key || (receipt && receipt.key !== object.key) ||
+      (receipt?.version && receipt.version !== object.version)) && "identity",
+  ].filter(Boolean).join("+");
+  if (reason) {
     await advance(db, actor, id, row.version, { status: "failed", reason });
     throw new Error("media:mismatch");
   }

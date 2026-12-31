@@ -183,20 +183,33 @@ try {
   await sign(bad.id, [1]);
   await bucket.put(`pending/${bad.id}`, "wrong");
   await assert.rejects(finish(bad.id), /mismatch/);
-  const [probe] = await reserve(db, actor, uuid(), input([32 * MiB]));
-  await sign(probe.id, [1, 2, 3, 4]);
-  const metadata = { size: 32 * MiB, etag: "example", httpMetadata: { contentType: "video/mp4" } };
-  let completed = false;
-  const probeStore = {
-    head: async () => completed ? metadata : null,
-    resumeMultipartUpload: () => ({ complete: async () => {
-      completed = true;
-      return { ...metadata, httpMetadata: {} };
-    } }),
-  };
-  await assert.rejects(receive(db, actor, probeStore, probe.id, parts), /mismatch/);
-  assert.equal(await db.prepare("SELECT error FROM media_uploads WHERE id=?").bind(probe.id).first("error"),
-    "complete:no_mime,head:ok");
+  // R2 real devuelve complete:no_mime,head:ok. Sólo se admite un HEAD
+  // válido del mismo objeto, y recibir no equivale a verificar ni publicar.
+  for (const size of [32, 220]) {
+    const numbers = Array.from({ length: Math.ceil(size / 8) }, (_, i) => i + 1);
+    const tags = numbers.map(partNumber => ({ partNumber, etag: `test${partNumber}` }));
+    for (const [reason, patch] of [
+      [null, {}], ["no_mime", { httpMetadata: {} }], ["mime", { httpMetadata: { contentType: "image/png" } }],
+      ["size", { size: 1 }], ["etag", { etag: "changed" }], ["identity", { version: "changed" }],
+    ]) {
+      const [probe] = await reserve(db, actor, uuid(), input([size * MiB]));
+      await sign(probe.id, [1]);
+      const metadata = { key: `pending/${probe.id}`, version: "original", size: size * MiB, etag: "example" };
+      let completed = false;
+      const probeStore = {
+        head: async () => completed ? { ...metadata, httpMetadata: { contentType: "video/mp4" }, ...patch } : null,
+        resumeMultipartUpload: () => ({ complete: async () => {
+          completed = true;
+          return { ...metadata, httpMetadata: {} };
+        } }),
+      };
+      const result = receive(db, actor, probeStore, probe.id, tags);
+      if (reason) await assert.rejects(result, /mismatch/);
+      else assert.deepEqual(await result, { received: true });
+      const state = await db.prepare("SELECT status,error FROM media_uploads WHERE id=?").bind(probe.id).first();
+      assert.deepEqual(state, { status: reason ? "failed" : "verifying", error: reason });
+    }
+  }
   const expired = uuid();
   const dangling = await bucket.createMultipartUpload(`pending/${expired}`);
   await db.prepare(`INSERT INTO media_uploads(id,operation_id,slot,user_id,project_id,mode,base,intent,asset_id,

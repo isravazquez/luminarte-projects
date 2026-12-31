@@ -186,6 +186,16 @@ async function exercise(mf, db) {
   await upload(403, verify, { "x-editor-user": randomUUID() });
   assert.deepEqual(await (await upload(200, verify)).json(), { prepared: true });
   await upload(200, verify);
+  for (const code of ["transfer", "format"]) {
+    const [sample] = await (await upload(200, { ...photoJob, operation: randomUUID(),
+      input: { ...photoJob.input, projectId: randomUUID() } })).json();
+    await upload(200, { action: "sign", id: sample.id, numbers: [1] });
+    await (await mf.getR2Bucket("MEDIA_BUCKET")).put(`pending/${sample.id}`, Buffer.alloc(photoBytes.length),
+      { httpMetadata: { contentType: code === "transfer" ? "image/jpeg" : file.mimeType } });
+    const result = await upload(code === "transfer" ? 422 : 200, { action: "receive", id: sample.id, parts: [] });
+    const rejection = code === "transfer" ? result : await upload(422, { action: "verify", id: sample.id });
+    assert.deepEqual(await rejection.json(), { code });
+  }
   console.log("OK · autorización, origen, usuario, lote firmado y cancelación multimedia");
 
   const invite = { action: "invite", name: "Staff", email: staff.email.toUpperCase() };
