@@ -117,7 +117,7 @@ async function handle(request: Request, bindings: Bindings & { DB: D1Database })
     if (path === "/api/media/uploads") {
       if (request.headers.get("x-editor-user") !== actor.userId) return empty(403);
       const reply = await mediaCommand(DB, actor, bindings, body);
-      return reply.status === 200 ? json(reply.data) : empty(reply.status);
+      return reply.status === 200 || reply.status === 422 ? json(reply.data, reply.status) : empty(reply.status);
     }
     if (path === "/api/users") {
       if (actor.role !== "admin") return empty(403);

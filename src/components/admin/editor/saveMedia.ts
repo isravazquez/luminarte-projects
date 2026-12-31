@@ -117,6 +117,9 @@ export function uploadSession(key: string, userId: string) {
         forget();
         void task?.cancel().catch(() => undefined);
         if (error.status === 422) {
+          if (!error.format) {
+            throw new FileProblem(`No se pudo comprobar la transferencia de ${files[index].originalName}. Vuelve a intentar la subida.`);
+          }
           const hint = { usdz: "Elige un USDZ con capa USDA y texturas internas.", model: "Usa un GLB con recursos integrados.",
             video: "Usa un MP4 H.264 progresivo.", image: "Elige otra fotografía." };
           throw new FileProblem(`${files[index].originalName} no es compatible. ${hint[files[index].kind]}`);

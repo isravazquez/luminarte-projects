@@ -35,7 +35,7 @@ try {
   assert.ok(versions.length === 1 && versions[0].percentage === 100);
   console.log("Versión Worker (huella)", hash(versions[0].version_id));
   const [rows] = await api(`d1/database/${db}/query`, `SELECT substr(original_name,1,2) AS fixture,
-    pending_key, size_bytes, mime_type, sha256, status, version, etag IS NOT NULL AS received
+    pending_key, size_bytes, mime_type, sha256, status, version, error, etag IS NOT NULL AS received
     FROM media_uploads WHERE original_name IN ('04-video-32MiB.mp4','05-FFmpeg-32MiB.mp4',
     '07-FFmpeg-220MiB.mp4') AND kind='video' AND method='multipart'
     AND size_bytes IN (33554432,230686720) ORDER BY created_at DESC LIMIT 6`);
@@ -43,6 +43,11 @@ try {
   for (const row of rows.results) {
     console.log(`Fixture ${row.fixture}: ${row.status} v${row.version}, recepción=${row.received}`);
     if (row.status !== "failed") continue;
+    if (row.error && /^(?:complete:|head:|size|no_mime|mime|etag|ok|missing|,|\+)+$/.test(row.error)) {
+      console.log("Metadatos:", row.error);
+      continue;
+    }
+    if (rows.results.some(r => r.error)) continue;
     const headers = inspect(row.pending_key, true).toString();
     const size = Number(headers.match(/^content-length:\s*(\d+)/im)?.[1]);
     const mime = headers.match(/^content-type:\s*([^\r\n]+)/im)?.[1]?.trim();

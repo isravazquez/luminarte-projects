@@ -88,7 +88,7 @@ export async function reserve(db: D1Database, actor: Actor, operation: string, i
 // Contrato interno: solo el verificador de almacenamiento puede declarar prepared.
 export async function advance(db: D1Database, actor: Actor, id: string, version: number,
   change: { status: "uploading"; multipartId?: string } | { status: "verifying"; etag?: string } |
-    { status: "prepared"; etag: string } | { status: "cancelled" | "failed" }) {
+    { status: "prepared"; etag: string } | { status: "cancelled" } | { status: "failed"; reason?: string }) {
   const { status } = change;
   const multipart = status === "uploading" ? change.multipartId ?? null : null;
   const etag = status === "prepared" || status === "verifying" ? change.etag ?? null : null;
@@ -96,7 +96,7 @@ export async function advance(db: D1Database, actor: Actor, id: string, version:
   const result = await db.batch<Row>([
     requireAccess(db, actor, false),
     db.prepare(`UPDATE media_uploads SET status=?,version=version+1,updated_at=unixepoch(),
-      multipart_id=coalesce(?,multipart_id),etag=coalesce(?,etag),
+      multipart_id=coalesce(?,multipart_id),etag=coalesce(?,etag),error=?,
       lease_until=CASE WHEN ?='verifying' THEN unixepoch()+120 END
       WHERE id=? AND user_id=? AND version=? AND (?<>'uploading' OR method<>'multipart' OR ? IS NOT NULL)
       AND (? IN ('cancelled','failed') OR (
@@ -104,7 +104,8 @@ export async function advance(db: D1Database, actor: Actor, id: string, version:
           AND archived_at IS NULL AND lock_version=json_extract(media_uploads.base,'$.lockVersion')))
         AND (method<>'copy' OR EXISTS (SELECT 1 FROM assets a JOIN projects p ON p.id=a.project_id
           WHERE a.id=media_uploads.source_id AND p.archived_at IS NULL))))`)
-      .bind(status, multipart, etag, status, id, actor.userId, version, status, multipart, status),
+      .bind(status, multipart, etag, status === "failed" ? change.reason ?? null : null,
+        status, id, actor.userId, version, status, multipart, status),
     db.prepare(`SELECT id,asset_id,method,status,version,result,multipart_id,etag FROM media_uploads
       WHERE id=? AND user_id=?`).bind(id, actor.userId),
   ]);
