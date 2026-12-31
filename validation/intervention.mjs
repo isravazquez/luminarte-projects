@@ -34,9 +34,9 @@ async function read(sql) {
   return result[0].results;
 }
 
-async function database() {
+async function database(files = current) {
   const actual = await read(schema);
-  const expected = definitions(current);
+  const expected = definitions(files);
   const differences = expected.filter(e => !actual.some(a => a.name === e.name && a.sql === e.sql));
   if (differences.length || actual.length !== expected.length) {
     console.error(`DDL: ${actual.length} definiciones; revisar ${differences.map(d => d.name).join(", ")}`);
@@ -45,7 +45,7 @@ async function database() {
   assert.deepEqual(await read("PRAGMA quick_check"), [{ quick_check: "ok" }]);
   assert.deepEqual(await read("PRAGMA foreign_key_check"), []);
   const names = await read("SELECT name FROM d1_migrations ORDER BY id");
-  assert.deepEqual(names.map(r => r.name), [...legacy, ...current]);
+  assert.deepEqual(names.map(r => r.name), [...legacy, ...files]);
   assert.deepEqual(await read("SELECT EXISTS(SELECT 1 FROM active_google WHERE role='admin') AS ok"), [{ ok: 1 }]);
 }
 
@@ -98,9 +98,8 @@ async function storage(secrets) {
   return { name: mediaBucket, storageClass: "Standard", public: false, cors: [cors] };
 }
 
-function deploy(dryRun) {
-  const args = ["deploy", "--keep-vars", "--config", "dist/server/wrangler.json"];
-  if (dryRun) args.push("--dry-run");
+function wrangler(...args) {
+  args.push("--config", "dist/server/wrangler.json");
   const child = { PATH: env.PATH, HOME: env.HOME, CI: "1", WRANGLER_SEND_METRICS: "false",
     CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: env.CLOUDFLARE_API_TOKEN };
   // Wrangler conserva los secretos existentes; aquí no se vuelven a suministrar.
@@ -117,6 +116,13 @@ async function tip() {
 let phase = "autorización";
 try {
   const action = intent(env);
+  const migrate = !!env.COMMERCIAL_APP_SHA;
+  if (migrate) {
+    assert.equal(env.COMMERCIAL_APP_SHA, "603a351020601524e24051dd24f21b0baa90f25f");
+    assert.equal(action, "deploy");
+    process.chdir(env.APP_ROOT);
+    console.log("Aplicación fijada:", env.COMMERCIAL_APP_SHA);
+  }
   assert.ok(/^[a-f0-9]{32}$/.test(account) && env.CLOUDFLARE_API_TOKEN && env.GH_TOKEN);
   const secrets = runtimeSecrets(env);
   await tip();
@@ -126,19 +132,31 @@ try {
   console.log("Versión Worker (huella)", version);
   if (action === "deploy") assert.ok(env.CONFIRM_INTEGRATION === `deploy:${env.GITHUB_SHA}:${version}`);
   phase = "origen D1";
-  await database();
+  await database(migrate ? current.slice(0, -1) : current);
   phase = "R2 privado y preflight CORS";
   state.bucket = await storage(secrets);
   phase = "paquete integrado";
   prepare("dist", env, state);
-  deploy(true);
+  wrangler("deploy", "--keep-vars", "--dry-run");
   console.log("OK · destino, configuración Google, D1, lectura S3, CORS y paquete integrado");
   if (action === "deploy") {
     phase = "punta de rama y versión previa";
     await tip();
     assert.ok(digest((await inventory()).versions[0].id) === version);
+    if (migrate) {
+      phase = "0006: inventario, Time Travel e importación atómica";
+      const { migrateCommercial } = await import("./commercial.mjs");
+      await migrateCommercial(read, timestamp =>
+        api(`${db}/time_travel/bookmark?timestamp=${encodeURIComponent(timestamp)}`),
+        file => wrangler("d1", "execute", application, "--remote", "--yes", "--file", file));
+      phase = "0006: esquema, historial e integridad";
+      await database();
+      await tip();
+      assert.ok(digest((await inventory()).versions[0].id) === version);
+      console.log("OK · 0006, diez migraciones, esquema, integridad y referencias");
+    }
     phase = "publicación integrada";
-    deploy(false);
+    wrangler("deploy", "--keep-vars");
     phase = "verificación del Worker publicado";
     const next = digest((await inventory()).versions[0].id);
     assert.notEqual(next, version);

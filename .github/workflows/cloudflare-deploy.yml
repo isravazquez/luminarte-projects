@@ -13,6 +13,11 @@ on:
         type: string
         required: false
         default: ''
+      commercial_app_sha:
+        description: Only for atomic 0006 and the pinned commercial release; otherwise leave empty
+        type: string
+        required: false
+        default: ''
       inspect_uploads:
         description: Read-only comparison of synthetic multipart receipts with private R2
         type: boolean
@@ -71,9 +76,20 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - name: Build without credentials
+        env:
+          APP_SHA: ${{ inputs.commercial_app_sha }}
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse refs/remotes/origin/refactor/cloudflare)" = "$GITHUB_SHA"
+          if [[ -n "$APP_SHA" ]]; then
+            test "$APP_SHA" = 603a351020601524e24051dd24f21b0baa90f25f
+            git merge-base --is-ancestor "$APP_SHA" HEAD
+            git diff --exit-code --quiet "$APP_SHA" HEAD -- . ':!validation/commercial.mjs' ':!validation/intervention.mjs' ':!.github/workflows/cloudflare-deploy.yml'
+            git worktree add --detach "$RUNNER_TEMP/app" "$APP_SHA"
+            cd "$RUNNER_TEMP/app"
+            test "$(git rev-parse HEAD)" = "$APP_SHA"
+            echo "APP_ROOT=$PWD" >> "$GITHUB_ENV"
+          fi
           npm ci --no-audit --no-fund
           npm run build
       - name: Protected preflight or explicitly confirmed intervention
@@ -85,6 +101,7 @@ jobs:
           WORKERS_SUBDOMAIN: ${{ vars.WORKERS_SUBDOMAIN }}
           VALIDATION_OPERATION: ${{ vars.VALIDATION_OPERATION }}
           CONFIRM_INTEGRATION: ${{ inputs.confirmation }}
+          COMMERCIAL_APP_SHA: ${{ inputs.commercial_app_sha }}
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
