@@ -62,7 +62,11 @@ try {
   await p.fill("#name", "Prueba multimedia");
   await choose("#drop", fixture("scene-usda.usdz"));
   await p.waitForSelector("#feedback:text('Añade el GLB')");
-  await choose("#drop", [fixture("scene-usda.usdz"), first, fixture("red.jpg"), fixture("clip.mp4")]);
+  await choose("#drop", fixture("clip.mp4"));
+  const preview = p.frameLocator('iframe[title="Propuesta privada"]');
+  await preview.locator('[data-has-model="no"] [data-gallery-root] video[src^="blob:"]:not([poster])')
+    .waitFor({ state: "attached" });
+  await choose("#drop", [fixture("scene-usda.usdz"), first, fixture("red.jpg")]);
   await p.waitForSelector(".bloom input:visible");
   await choose("#drop", fixture("red.jpg"));
   await p.waitForSelector("#feedback:text('duplicado')");

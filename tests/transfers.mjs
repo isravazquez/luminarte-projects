@@ -193,7 +193,9 @@ try {
       ["size", { size: 1 }], ["etag", { etag: "changed" }], ["identity", { version: "changed" }],
     ]) {
       const [probe] = await reserve(db, actor, uuid(), input([size * MiB]));
-      await sign(probe.id, [1, numbers.length]);
+      if (size === 500 && !reason) await assert.rejects(sign(probe.id, [64]), /parts/);
+      const signed = await sign(probe.id, [1, numbers.length]);
+      assert.equal(signed.parts.at(-1).number, numbers.length);
       const metadata = { key: `pending/${probe.id}`, version: "original", size: size * MiB, etag: "example" };
       let completed = false;
       const probeStore = {
