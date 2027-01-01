@@ -12,10 +12,13 @@ son accesibles por enlace sin iniciar sesión (`/preview/[slug]`), con soporte p
 
 ## Uso
 
-Desde `luminarte-projects`, con Node 24 y una D1 **local vacía**:
+Desde `luminarte-projects`, con Node 24, ejecutar `npm ci` y `npm run dev:panel`.
+El panel con identidad simulada y medios locales abre en `https://127.0.0.1:4328/login`.
+Después de cambios, reiniciar el comando para recompilar. No necesita OAuth ni recursos remotos.
+
+Para desarrollar la vista pública con recarga automática y una D1 **local vacía**:
 
 ```bash
-npm ci
 npm run fixtures  # mantener en otra terminal para los medios
 npm run db:migrate
 npm run db:fixtures  # solo una vez
@@ -23,7 +26,7 @@ npm run dev
 ```
 
 Si ya están cargadas las nueve propuestas, basta con `npm run fixtures` y `npm run dev`.
-Para probar el build, usar `npm run build` y `npm run preview`. Ver [Fase 5](docs/PHASE_5.md).
+Para probar el build, usar `npm run build` y `npm run preview`. Ver [CI y publicación](docs/CI_CD.md).
 
 ## Configuración
 

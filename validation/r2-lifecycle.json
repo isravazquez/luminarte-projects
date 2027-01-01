@@ -1,0 +1,11 @@
+{
+  "rules": [
+    {
+      "id": "projects-pending-48h",
+      "enabled": true,
+      "conditions": { "prefix": "pending/" },
+      "deleteObjectsTransition": { "condition": { "type": "Age", "maxAge": 172800 } },
+      "abortMultipartUploadsTransition": { "condition": { "type": "Age", "maxAge": 172800 } }
+    }
+  ]
+}

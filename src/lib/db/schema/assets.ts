@@ -28,7 +28,7 @@ export const assets = sqliteTable("assets", {
     (${t.kind} = 'model' and ${t.mimeType} = 'model/gltf-binary' and ${t.sizeBytes} <= ${limits.model.size}*1048576)
     or (${t.kind} = 'usdz' and ${t.mimeType} = 'model/vnd.usdz+zip' and ${t.sizeBytes} <= ${limits.usdz.size}*1048576)
     or (${t.kind} = 'image' and ${t.mimeType} in ('image/jpeg','image/png','image/webp') and ${t.sizeBytes} <= ${limits.image.size}*1048576)
-    or (${t.kind} = 'video' and ${t.mimeType} = 'video/mp4' and ${t.sizeBytes} <= ${limits.video.size}*1048576))`),
+    or (${t.kind} = 'video' and ${t.mimeType} = 'video/mp4' and ${t.sizeBytes} <= ${limits.video.size}*1048576))`.inlineParams()),
   check("asset_status", sql`${t.status} in ('pending','ready','failed')
     and (${t.status} <> 'ready' or ${t.sha256} is not null)
     and (${t.status} = 'ready' or ${t.publicKey} is null)`),

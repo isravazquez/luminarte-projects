@@ -10,6 +10,7 @@ export function projectActions(add: Add, project: Project, editor = false) {
       ? "El proyecto pasará a Archivados. Su enlace seguirá funcionando."
       : "El proyecto pasará a Archivados."],
     unarchive: ["Restaurar", "Proyecto restaurado", ""],
+    delete: ["Eliminar definitivamente", "Proyecto eliminado", "El enlace dejará de funcionar de inmediato. Se perderán el borrador y la publicación. Esta acción no se puede deshacer."],
     unpublish: ["Despublicar", "Propuesta despublicada", "El enlace dejará de mostrar la propuesta. Podrás volver a publicarla más adelante."],
   };
   function choose(action: keyof typeof labels) {
@@ -17,7 +18,8 @@ export function projectActions(add: Add, project: Project, editor = false) {
     const dialog = document.createElement("dialog");
     dialog.className = "project-confirm";
     const title = document.createElement("b");
-    title.textContent = action === "unpublish" ? "¿Despublicar propuesta?" : "¿Archivar proyecto?";
+    title.textContent = action === "delete" ? "¿Eliminar definitivamente este proyecto?" :
+      action === "unpublish" ? "¿Despublicar propuesta?" : "¿Archivar proyecto?";
     dialog.setAttribute("aria-label", title.textContent);
     const status = document.createElement("p");
     status.setAttribute("role", "status");
@@ -43,6 +45,7 @@ export function projectActions(add: Add, project: Project, editor = false) {
       status.textContent = "Guardando…";
       const result = await submitAdmin("editorial", {
         action, projectId, lockVersion, revisionId: action === "unpublish" ? revisionId : undefined,
+        confirmed: action === "delete" ? true : undefined,
       }, notice, editor && action === "archive" ? "/admin/projects" : location.href);
       if (result) {
         status.textContent = result;
@@ -64,4 +67,5 @@ export function projectActions(add: Add, project: Project, editor = false) {
   if (archived) add("Restaurar", () => choose("unarchive"));
   else add("Archivar", () => choose("archive"));
   if (revisionId) add("Despublicar", () => choose("unpublish"));
+  if (archived) add("Eliminar definitivamente", () => choose("delete"));
 }

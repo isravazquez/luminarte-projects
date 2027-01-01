@@ -1,6 +1,6 @@
 import { requireAccess, type Actor } from "../db/access.ts";
 import { advance } from "./reservations.ts";
-import { keys, limits, MiB, type Upload } from "./contracts.ts";
+import { fileTypes, keys, limits, MiB, type Upload } from "./contracts.ts";
 import { check, InvalidMedia, pinned, reader } from "./inspect.ts";
 import { glb } from "./glb.ts";
 import { mp4 } from "./mp4.ts";
@@ -12,10 +12,6 @@ type Job = {
   project_id: string; kind: Upload["kind"]; mime_type: string; size_bytes: number; sha256: string;
   original_name: string; pending_key: string | null; final_key: string | null; source_key: string | null;
   etag: string | null; lease_until: number | null; now: number;
-};
-const extensions: Record<string, RegExp> = {
-  "image/jpeg": /\.jpe?g$/i, "image/png": /\.png$/i, "image/webp": /\.webp$/i,
-  "video/mp4": /\.mp4$/i, "model/gltf-binary": /\.glb$/i, "model/vnd.usdz+zip": /\.usdz$/i,
 };
 
 async function authorized(db: D1Database, actor: Actor, id: string) {
@@ -44,7 +40,8 @@ async function authorized(db: D1Database, actor: Actor, id: string) {
 export async function validateObject(bucket: R2Bucket, source: R2Object, job: Pick<Job,
   "kind" | "mime_type" | "original_name" | "size_bytes">) {
   const limit = limits[job.kind];
-  check(limit.mime.includes(job.mime_type) && extensions[job.mime_type]?.test(job.original_name) &&
+  const extension = job.original_name.slice(job.original_name.lastIndexOf(".")).toLowerCase();
+  check(limit.mime.includes(job.mime_type) && fileTypes.get(extension) === job.mime_type &&
     source.size === job.size_bytes && source.size > 0 && source.size <= limit.size * MiB &&
     source.httpMetadata?.contentType === job.mime_type, "mismatch");
   const file = reader(bucket, source);

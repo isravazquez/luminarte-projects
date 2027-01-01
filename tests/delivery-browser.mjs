@@ -1,7 +1,7 @@
 // Solo demo:panel local. Usar el MP4 sintético descrito en PHASE_7F.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { chromium } from "../experiments/cloudflare-poc/node_modules/playwright/index.mjs";
+import { chromium } from "playwright";
 
 const local = "https://127.0.0.1:4328";
 const browser = await chromium.launch({ executablePath: process.env.TEST_CHROME, args: ["--enable-unsafe-swiftshader"] });

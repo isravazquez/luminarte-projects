@@ -14,8 +14,9 @@ type Write = {
 type Change = { lockVersion: number } & (
   | ({ action: "save"; name: string; description: string; media: readonly Media[]; slug?: string } & Draft)
   | ({ action: "publish" | "discard" } & Draft)
+  | { action: "delete"; confirmed: true }
   | { action: "draft" | "archive" | "unarchive" }
-  | { action: "restore" | "unpublish"; revisionId: string }
+  | { action: "unpublish"; revisionId: string }
 );
 export type EditorialCommand = { projectId: string } & (
   | Write
@@ -78,45 +79,7 @@ export async function editProject(db: D1Database, actor: Actor, input: Editorial
   const event = (name: typeof events.$inferSelect.action, revisionId: string | null = null) =>
     add(`INSERT INTO project_events(project_id,revision_id,user_id,action) VALUES (?,?,?,?)`,
       projectId, revisionId, actorId, name);
-  // Solo el último evento de despublicación puede originar este borrador.
-  // En el archivo se espera a la restauración para poder escribir asociaciones.
-  function preserveUnpublished() {
-    const id = crypto.randomUUID();
-    const source = `SELECT revision_id FROM (
-      SELECT action,revision_id FROM project_events WHERE project_id=? ORDER BY created_at DESC,id DESC LIMIT 1
-    ) WHERE action='unpublished'`;
-    add(`INSERT INTO project_revisions(id,project_id,revision_number,name,description,created_by,updated_by)
-      SELECT ?,p.id,(SELECT max(revision_number)+1 FROM project_revisions WHERE project_id=p.id),
-        r.name,r.description,?,?
-      FROM projects p JOIN project_revisions r ON r.project_id=p.id AND r.id=(${source})
-      WHERE p.id=? AND p.archived_at IS NULL AND r.state='historical'
-        AND NOT EXISTS (SELECT 1 FROM project_revisions WHERE project_id=p.id AND state='draft')`,
-      id, actorId, actorId, projectId, projectId);
-    add(`INSERT INTO revision_assets(revision_id,project_id,asset_id,kind,position,alt_text,model_asset_id)
-      SELECT ?,project_id,asset_id,kind,position,alt_text,model_asset_id FROM revision_assets
-      WHERE revision_id=(${source}) AND EXISTS (SELECT 1 FROM project_revisions WHERE id=?)
-      ORDER BY kind='usdz'`,
-      id, projectId, id);
-    add(`INSERT INTO revision_options(revision_id,rich_text,cover_id,bloom)
-      SELECT ?,rich_text,cover_id,bloom FROM revision_options
-      WHERE revision_id=(${source}) AND EXISTS (SELECT 1 FROM project_revisions WHERE id=?)`,
-      id, projectId, id);
-    // Un trigger que omita una parte de la copia también debe revertir el lote.
-    add(`INSERT INTO editorial_guard SELECT 'conflict' FROM projects p
-      JOIN project_revisions r ON r.id=(${source}) AND r.project_id=p.id
-      LEFT JOIN project_revisions d ON d.project_id=p.id AND d.state='draft'
-      WHERE p.id=? AND p.archived_at IS NULL AND (d.id IS NULL OR (d.id=? AND (
-        d.name<>r.name OR d.description<>r.description OR EXISTS (
-          SELECT asset_id,kind,position,alt_text,model_asset_id FROM revision_assets WHERE revision_id=r.id
-          EXCEPT SELECT asset_id,kind,position,alt_text,model_asset_id FROM revision_assets WHERE revision_id=d.id
-        ) OR EXISTS (
-          SELECT rich_text,cover_id,bloom FROM revision_options WHERE revision_id=r.id
-          EXCEPT SELECT rich_text,cover_id,bloom FROM revision_options WHERE revision_id=d.id
-        ))))`, projectId, projectId, id);
-    add(`INSERT INTO project_events(project_id,revision_id,user_id,action)
-      SELECT project_id,id,?,'draft_created' FROM project_revisions WHERE id=?`, actorId, id);
-  }
-  const admin = ["restore", "archive", "unarchive", "unpublish"].includes(action);
+  const admin = ["delete", "archive", "unarchive", "unpublish"].includes(action);
   batch.push(requireAccess(db, actor, admin));
   if (prepared) {
     if (!write || !write.media.length) throw new EditorialError("media", null);
@@ -134,12 +97,12 @@ export async function editProject(db: D1Database, actor: Actor, input: Editorial
       projectId, command.slug, actorId, actorId);
     event("project_created");
   } else {
-    if (action !== "unarchive" && action !== "unpublish") {
+    if (action !== "unarchive" && action !== "unpublish" && action !== "delete") {
       add(`INSERT INTO editorial_guard SELECT 'archived' FROM projects WHERE id=? AND archived_at IS NOT NULL`, projectId);
     }
     add(`INSERT INTO editorial_guard SELECT 'conflict' WHERE NOT EXISTS
-      (SELECT 1 FROM projects WHERE id=? AND lock_version=? AND (?=0 OR archived_at IS NOT NULL))`,
-      projectId, command.lockVersion, Number(action === "unarchive"));
+      (SELECT 1 FROM projects WHERE id=? AND deleted_at IS NULL AND lock_version=? AND (?=0 OR archived_at IS NOT NULL))`,
+      projectId, command.lockVersion, Number(action === "unarchive" || action === "delete"));
     if (action === "save" || action === "publish" || action === "discard") {
       add(`INSERT INTO editorial_guard SELECT 'conflict' WHERE NOT EXISTS
         (SELECT 1 FROM project_revisions WHERE project_id=? AND id=? AND state='draft' AND edit_version=?)`,
@@ -149,64 +112,74 @@ export async function editProject(db: D1Database, actor: Actor, input: Editorial
     add(`UPDATE projects SET lock_version=lock_version+1, updated_by=?, updated_at=unixepoch(),
       archived_at=CASE ? WHEN 'archive' THEN unixepoch() WHEN 'unarchive' THEN NULL ELSE archived_at END,
       slug=CASE WHEN ? IS NOT NULL AND NOT EXISTS
+        (SELECT 1 FROM project_events WHERE project_id=projects.id AND action='published') AND NOT EXISTS
         (SELECT 1 FROM project_revisions WHERE project_id=projects.id AND published_at IS NOT NULL)
         THEN ? ELSE coalesce(?,slug) END WHERE id=?`,
       actorId, action, autoSlug, autoSlug, action === "save" ? command.slug ?? null : null, projectId);
   }
 
   let target: string | undefined;
-  if (action === "create" || action === "draft" || action === "restore") {
+  if (action === "create" || action === "draft") {
     const id = crypto.randomUUID();
     target = id;
     add(`INSERT INTO editorial_guard SELECT 'draft' FROM project_revisions WHERE project_id=? AND state='draft'`, projectId);
-    const source = action === "restore" ? command.revisionId : null;
-    if (action === "restore") {
-      add(`INSERT INTO editorial_guard SELECT 'conflict' WHERE NOT EXISTS
-        (SELECT 1 FROM project_revisions WHERE project_id=? AND id=? AND state='historical')`, projectId, source);
-    }
     // Un borrador normal parte de la publicación vigente o de contenido vacío.
     add(`INSERT INTO project_revisions(id,project_id,revision_number,name,description,created_by,updated_by)
       SELECT ?,p.id,(SELECT coalesce(max(revision_number),0)+1 FROM project_revisions WHERE project_id=p.id),
         coalesce(r.name,''),coalesce(r.description,''),?,?
       FROM projects p LEFT JOIN project_revisions r ON r.project_id=p.id
-        AND ((? IS NULL AND r.state='published') OR r.id=?)
-      WHERE p.id=?`, id, actorId, actorId, source, source, projectId);
+        AND r.state='published'
+      WHERE p.id=?`, id, actorId, actorId, projectId);
     if (!write) {
       add(`INSERT INTO revision_assets(revision_id,project_id,asset_id,kind,position,alt_text,model_asset_id)
       SELECT ?,r.project_id,a.asset_id,a.kind,a.position,a.alt_text,a.model_asset_id
       FROM project_revisions r JOIN revision_assets a ON a.revision_id=r.id
-      WHERE r.project_id=? AND ((? IS NULL AND r.state='published') OR r.id=?) ORDER BY a.kind='usdz'`,
-      id, projectId, source, source);
+      WHERE r.project_id=? AND r.state='published' ORDER BY a.kind='usdz'`,
+      id, projectId);
       add(`INSERT INTO revision_options(revision_id,rich_text,cover_id,bloom)
         SELECT ?,o.rich_text,o.cover_id,o.bloom FROM revision_options o
         JOIN project_revisions r ON r.id=o.revision_id
-        WHERE r.project_id=? AND ((? IS NULL AND r.state='published') OR r.id=?)`,
-        id, projectId, source, source);
+        WHERE r.project_id=? AND r.state='published'`,
+        id, projectId);
     }
-    event(action === "restore" ? "revision_restored" : "draft_created", id);
+    event("draft_created", id);
   } else if (action === "save") {
     target = command.revisionId;
-  } else if (action === "publish" || action === "unpublish") {
-    if (action === "unpublish") {
+  } else if (action === "publish" || action === "unpublish" || action === "delete") {
+    if (action === "delete") {
+      if (command.confirmed !== true) throw new EditorialError("conflict", null);
+      // Reservar el enlace para que nunca vuelva a servir otra propuesta.
+      add("UPDATE projects SET deleted_at=unixepoch() WHERE id=?", projectId);
+      add("DELETE FROM project_events WHERE project_id=?", projectId);
+    } else if (action === "unpublish") {
       add(`INSERT INTO editorial_guard SELECT 'conflict' WHERE NOT EXISTS
         (SELECT 1 FROM project_revisions WHERE project_id=? AND id=? AND state='published')`,
         projectId, command.revisionId);
+      // Si no hay otro borrador, conservar el contenido en su lugar, incluso archivado.
+      add(`UPDATE project_revisions SET state='draft',published_at=NULL,published_by=NULL
+        WHERE id=? AND NOT EXISTS(SELECT 1 FROM project_revisions WHERE project_id=? AND state='draft')`,
+        command.revisionId, projectId);
+      event("unpublished");
     }
-    add(`UPDATE project_revisions SET state='historical' WHERE project_id=? AND state='published'`, projectId);
+    // historical solo existe dentro de esta transacción.
+    add("UPDATE project_revisions SET state='historical' WHERE project_id=? AND state='published'", projectId);
+    const retired = `SELECT id FROM project_revisions WHERE project_id=? AND state IN (
+      ${action === "delete" ? "'historical','draft'" : "'historical'"})`;
+    add(`DELETE FROM revision_options WHERE revision_id IN (${retired})`, projectId);
+    add(`DELETE FROM revision_assets WHERE revision_id IN (${retired})`, projectId);
+    add(`UPDATE project_events SET revision_id=NULL WHERE revision_id IN (${retired})`, projectId);
+    add(`DELETE FROM project_revisions WHERE id IN (${retired})`, projectId);
     if (action === "publish") {
       add(`UPDATE project_revisions SET state='published',published_by=?,published_at=unixepoch() WHERE id=?`,
         actorId, command.revisionId);
-      add(`INSERT INTO editorial_guard SELECT 'conflict' WHERE NOT EXISTS
-        (SELECT 1 FROM project_revisions WHERE project_id=? AND id=? AND state='published')`,
-        projectId, command.revisionId);
+      event("published", command.revisionId);
     }
-    event(action === "publish" ? "published" : "unpublished", command.revisionId);
+    add(`INSERT INTO editorial_guard SELECT 'conflict' WHERE EXISTS (${retired})
+      OR (SELECT id FROM project_revisions WHERE project_id=? AND state='published') IS NOT ?`,
+      projectId, projectId, action === "publish" ? command.revisionId : null);
     if (action === "unpublish") {
       add(`INSERT INTO editorial_guard SELECT 'conflict' WHERE NOT EXISTS
-        (SELECT 1 FROM project_revisions WHERE id=? AND state='historical')
-        OR NOT EXISTS (SELECT 1 FROM project_events WHERE project_id=? AND revision_id=? AND action='unpublished')`,
-        command.revisionId, projectId, command.revisionId);
-      preserveUnpublished();
+        (SELECT 1 FROM project_revisions WHERE project_id=? AND state='draft')`, projectId);
     }
   } else if (action === "discard") {
     add("DELETE FROM revision_options WHERE revision_id=?", command.revisionId);
@@ -215,7 +188,6 @@ export async function editProject(db: D1Database, actor: Actor, input: Editorial
     add("DELETE FROM project_revisions WHERE id=?", command.revisionId);
     event("draft_discarded");
   } else if (action === "archive" || action === "unarchive") {
-    if (action === "unarchive") preserveUnpublished();
     event(action === "archive" ? "archived" : "unarchived");
   } else {
     throw new TypeError("Operación editorial desconocida");
@@ -224,8 +196,8 @@ export async function editProject(db: D1Database, actor: Actor, input: Editorial
   if (target && (write || action === "save")) {
     const content = write ?? (command.action === "save" ? command : null);
     if (!content || !Array.isArray(content.media)) throw new EditorialError("media", null);
-    let media = content.media;
-    let cover = write?.coverId ?? null;
+    const media = content.media;
+    const cover = write?.coverId ?? null;
     if (prepared) {
       add(`INSERT INTO assets(id,project_id,kind,storage_key,public_key,original_name,
         mime_type,size_bytes,sha256,status,uploaded_by)
@@ -237,23 +209,7 @@ export async function editProject(db: D1Database, actor: Actor, input: Editorial
       if (write.base || write.copyFrom === projectId) throw new EditorialError("conflict", null);
       add(`INSERT INTO editorial_guard SELECT 'conflict' WHERE NOT EXISTS
         (SELECT 1 FROM projects WHERE id=? AND archived_at IS NULL)`, write.copyFrom);
-      // Solo el almacén de fixtures locales resuelve copias con claves independientes.
-      // Nunca reutilizar una clave pública real ni un asset de otro proyecto.
-      const copies = media.map(item => ({ ...item, dest: crypto.randomUUID() }));
-      if (copies.length) {
-        add(`INSERT INTO assets(id,project_id,kind,storage_key,public_key,original_name,
-          mime_type,size_bytes,sha256,status,uploaded_by)
-          SELECT j.value->>'$.dest',?,a.kind,'fixtures/' || ? || '/' || (j.value->>'$.dest'),
-            'copies/' || ? || '/' || substr(a.public_key,case when a.public_key like 'copies/%' then 45 else 1 end),
-            a.original_name,a.mime_type,a.size_bytes,a.sha256,'ready',?
-          FROM json_each(?) j JOIN assets a ON a.id=j.value->>'$.assetId'
-          WHERE a.project_id=? AND a.status='ready' AND a.storage_key LIKE 'fixtures/%'
-            AND (a.public_key LIKE 'examples/%' OR a.public_key LIKE 'copies/%')`,
-          projectId, projectId, projectId, actorId, JSON.stringify(copies), write.copyFrom);
-        if (cover) cover = copies.find(item => item.assetId === cover)?.dest ?? cover;
-        media = copies.map(({ dest, ...item }) => ({ ...item, assetId: dest,
-          modelAssetId: copies.find(file => file.assetId === item.modelAssetId)?.dest ?? null }));
-      }
+      if (media.length) throw new EditorialError("media", null);
     }
     const description = content.action === "write" ? plainText(content.richText.lines) : content.description;
     add(`UPDATE project_revisions SET name=?,description=?,edit_version=edit_version+1,

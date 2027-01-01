@@ -3,12 +3,11 @@ import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
-import { validationDatabaseId } from "../experiments/cloudflare-poc/validation/preflight.mjs";
+import { validationDatabaseId } from "../validation/config.mjs";
 import { mediaOrigin, signPut } from "../src/lib/storage/sign.ts";
 import { application, checkWorker, cors, corsFor, origin, production, runtimeSecrets, validationConfig, worker } from "../validation/config.mjs";
 import { baseline, intent, preflight } from "../validation/release.mjs";
 import { prepare } from "../validation/prepare.mjs";
-import { recoveryPoint } from "../validation/time-travel.mjs";
 
 const build = JSON.parse(readFileSync("dist/server/wrangler.json", "utf8"));
 const sha = "b".repeat(40);
@@ -16,7 +15,7 @@ const env = {
   GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: "isravazquez/luminarte-projects",
   GITHUB_REF: "refs/heads/refactor/cloudflare", GITHUB_EVENT_NAME: "workflow_dispatch",
   GITHUB_RUN_NUMBER: "42", GITHUB_RUN_ATTEMPT: "1", GITHUB_SHA: sha, FULL_CI_SHA: sha,
-  ACTIVE_VERSION: baseline, RELEASE_ENVIRONMENT: "cloudflare-validation", INITIALIZE_D1: "false",
+  ACTIVE_VERSION: baseline, RELEASE_ENVIRONMENT: "cloudflare-validation", RELEASE_BRANCH: "refactor/cloudflare",
   WORKERS_SUBDOMAIN: "luminarte", CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
   D1_DATABASE_ID: validationDatabaseId,
   GOOGLE_CLIENT_ID: "offline.apps.googleusercontent.com", MEDIA_BUCKET_NAME: "luminarte-projects-media",
@@ -39,6 +38,7 @@ test("paquete Astro aislado: Wrangler local, recursos explícitos, sin secretos 
   assert.equal(config.vars.AUTH_ORIGIN, "https://luminarte-projects.luminarte.workers.dev");
   assert.equal(config.workers_dev, true);
   assert.equal(config.keep_vars, true);
+  assert.deepEqual(config.triggers.crons, ["0 9 * * *"]);
   assert.equal(config.d1_databases[0].database_id, validationDatabaseId);
   assert.equal(config.d1_databases[0].database_name, application);
   assert.deepEqual(config.r2_buckets, [{ binding: "MEDIA_BUCKET", bucket_name: env.MEDIA_BUCKET_NAME }]);
@@ -117,30 +117,10 @@ test("D1 y R2: excluir terceros, destinos ambiguos y políticas abiertas", () =>
     `pending/${crypto.randomUUID()}`, "image/png", 1, Math.floor(Date.now() / 1000) + 60), /configuration/);
 });
 
-test("Time Travel: instante fijo, diagnóstico seguro y bloqueo ante cambios", async () => {
-  const utc = Math.floor(Date.now() / 1000);
-  const read = async () => [{ ok: 1, state: "[1]", utc }];
-  const bookmark = "00000001-00000002-00000003-" + "a".repeat(32);
-  const lookup = async timestamp => ({ bookmark: timestamp === new Date(utc * 1000).toISOString()
-    ? bookmark : bookmark.replace("01-", "02-") });
-  const point = await recoveryPoint(read, lookup);
-  assert.equal(point.timestamp, new Date(utc * 1000).toISOString());
-  assert.ok(!JSON.stringify(point).includes(bookmark));
-  await assert.rejects(recoveryPoint(read, async () => ({})), /no devolvió/);
-  await assert.rejects(recoveryPoint(read, async () => ({ bookmark: "invalid" })), /Formato/);
-  await assert.rejects(recoveryPoint(read, async () => { throw new Error("confidencial"); }),
-    { message: "No se pudo consultar Time Travel" });
-  let n = 0;
-  await assert.rejects(recoveryPoint(read, async () => ({ bookmark: bookmark.replace("01-", `0${++n}-`) })),
-    /inestable/);
-  await assert.rejects(recoveryPoint(async () => [{ ok: 1, state: `[${++n}]`, utc }], lookup), /concurrentes/);
-  await assert.rejects(recoveryPoint(async () => [{ ok: 0 }], lookup), /Inventario/);
-});
-
 test("dispatch: CI completa del mismo SHA, ejecución única y cierre de todas las acciones remotas", () => {
   preflight(env);
   for (const mismatch of [{ GITHUB_REF: "refs/heads/main" }, { GITHUB_REPOSITORY: "fork/project" },
-    { GITHUB_EVENT_NAME: "push" }, { RELEASE_ENVIRONMENT: "Production" }, { INITIALIZE_D1: "true" },
+    { GITHUB_EVENT_NAME: "push" }, { RELEASE_ENVIRONMENT: "Production" }, { RELEASE_BRANCH: "unknown" },
     { FULL_CI_SHA: "" }, { FULL_CI_SHA: "c".repeat(40) }, { VALIDATION_OPERATION: "deploy" }]) {
     assert.throws(() => preflight({ ...env, ...mismatch }));
   }

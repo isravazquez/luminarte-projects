@@ -15,6 +15,7 @@ export const projects = sqliteTable("projects", {
   slug: text("slug").notNull().unique(),
   lockVersion: integer("lock_version").notNull().default(0),
   archivedAt: integer("archived_at"),
+  deletedAt: integer("deleted_at"),
   ...authorship(),
 }, t => [
   check("slug_format", sql`length(${t.slug}) between 3 and 120

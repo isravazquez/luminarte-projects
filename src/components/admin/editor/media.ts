@@ -1,9 +1,8 @@
 import { cover, type Draft, type Kind, type Media, type Original } from "./preview";
-import { MiB, limits, maxBytes, maxMetadata } from "../../../lib/storage/contracts";
+import { fileTypes, MiB, limits, maxBytes, maxMetadata } from "../../../lib/storage/contracts";
 import { sha256 } from "@noble/hashes/sha2.js";
 
 const labels = { model: "Modelo 3D", image: "Fotografías", video: "Videos" };
-const accept = { model: ".glb", image: ".jpg,.jpeg,.webp,.png", video: ".mp4", usdz: ".usdz" };
 const kinds: Kind[] = ["model", "image", "video"];
 const heavy = { model: 25, image: 4, video: 80, usdz: 25 };
 export const weight = (bytes: number) => bytes < MiB ? `${Math.ceil(bytes / 1024)} KB` :
@@ -108,7 +107,9 @@ export function mediaEditor({ get, change, notify, open, action, inspect, releas
   function choose(item?: Target, model?: Media) {
     paired = model;
     replacing = item;
-    input.accept = item ? accept[item === "usdz" ? item : item.kind] : Object.values(accept).join(",");
+    const allowed = item && limits[item === "usdz" ? item : item.kind].mime;
+    input.accept = [...fileTypes].filter(([, mime]) => !allowed || allowed.includes(mime))
+      .map(([extension]) => extension).join(",");
     input.multiple = !item;
     input.value = "";
     input.click();
@@ -133,8 +134,9 @@ export function mediaEditor({ get, change, notify, open, action, inspect, releas
       if (replacingKind) counts[replacingKind]--;
       for (const file of files) {
         const extension = file.name.match(/\.[^.]+$/)?.[0].toLowerCase();
-        const kind = all.find(k => extension && accept[k].split(",").includes(extension));
-        if (!kind || (target && kind !== replacingKind)) return notify("Elige un archivo de un tipo compatible");
+        const mimeType = extension && fileTypes.get(extension);
+        const kind = all.find(k => mimeType && limits[k].mime.includes(mimeType));
+        if (!mimeType || !kind || (target && kind !== replacingKind)) return notify("Elige un archivo de un tipo compatible");
         if (!file.size || file.size > limits[kind].size * MiB) return notify(`Archivo vacío o mayor de ${limits[kind].size} MB`);
         // Comparar bytes sólo cuando coincide el tamaño. No gastar cupo ni sustituir la portada.
         const candidates = known.filter(item => item.sizeBytes === file.size);
@@ -152,7 +154,6 @@ export function mediaEditor({ get, change, notify, open, action, inspect, releas
         const emissive = kind === "model" ? await analyze(file) : undefined;
         if (get() !== draft) return;
         const url = localURL(file);
-        const mimeType = extension === ".webp" ? "image/webp" : extension === ".png" ? "image/png" : limits[kind].mime[0];
         const item = { id: crypto.randomUUID(), name: file.name, url, file, sizeBytes: file.size, mimeType, sha256: sum };
         known.push(item);
         if (kind === "usdz") apple = item;

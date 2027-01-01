@@ -29,7 +29,8 @@ export async function readEditor(db: D1Database, id: string,
   // Una instantánea. No materializar el borrador hasta recibir el guardado.
   const rows = await drizzle(db).all<Row>(sql`
     SELECT p.slug,p.lock_version AS lockVersion,live.id AS liveId,
-      EXISTS(SELECT 1 FROM project_revisions h WHERE h.project_id=p.id AND h.published_at IS NOT NULL) AS permanent,
+      (live.id IS NOT NULL OR EXISTS(SELECT 1 FROM project_events e
+        WHERE e.project_id=p.id AND e.action='published')) AS permanent,
       d.id AS revisionId,d.edit_version AS editVersion,coalesce(d.name,live.name) AS name,
       coalesce(d.description,live.description) AS description,
       o.rich_text AS rich,o.cover_id AS cover,o.bloom,m.asset_id AS assetId,m.kind,

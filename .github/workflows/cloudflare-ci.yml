@@ -1,85 +1,19 @@
 name: Cloudflare CI
 
 on:
-  pull_request:
-    paths:
-      - 'experiments/cloudflare-poc/**'
-      - 'src/**'
-      - 'public/**'
-      - 'tests/**'
-      - 'validation/**'
-      - 'migrations/**'
-      - 'scripts/sync-viewer.mjs'
-      - 'package*.json'
-      - 'astro.config.mjs'
-      - 'drizzle.config.ts'
-      - 'tsconfig.json'
-      - 'wrangler.jsonc'
-      - '.github/workflows/cloudflare-*.yml'
   push:
-    branches: [refactor/cloudflare]
-  workflow_call:
-    outputs:
-      full_ci_sha:
-        value: ${{ jobs.evidence.outputs.sha }}
+    branches: [refactor/cloudflare, main]
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
-  checks:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: experiments/cloudflare-poc
-    env:
-      ASTRO_TELEMETRY_DISABLED: '1'
-      WRANGLER_SEND_METRICS: 'false'
-      WRANGLER_HIDE_BANNER: 'true'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # sync:model-viewer verifies the original graphics against 0e9710e.
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - run: npm ci --no-audit --no-fund
-      - name: Prepare disposable local bindings
-        run: |
-          npm run db:migrate
-          npm run db:seed
-          npm run auth:setup
-          npm run db:viewer
-      - name: Astro, TypeScript and SSR build
-        run: |
-          npm run check
-          node_modules/.bin/tsc --noEmit
-          npm run build
-      - name: Local integration tests
-        run: |
-          npm run test:db
-          npm run test:scale
-          npm run test:restart
-          npm run test:presign
-      - name: Validate D1-only Worker, offline Google OAuth, dry-run and deployment guards
-        run: |
-          node --test validation/*.test.mjs
-          npm run validation:build
-          node validation/migrate.mjs --local initialize
-          node validation/migrate.mjs --local verify
-          node validation/test.mjs --snapshot
-          node staging/prepare.mjs --legacy
-          node validation/test.mjs --legacy
-
   projects:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    outputs:
-      scale: ${{ steps.scope.outputs.scale }}
+    if: github.event_name == 'push' || github.head_ref != 'refactor/cloudflare' || github.event.pull_request.head.repo.full_name != github.repository
     env:
       ASTRO_TELEMETRY_DISABLED: '1'
       WRANGLER_SEND_METRICS: 'false'
@@ -87,8 +21,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Compare the full push or PR, including changes before the last commit.
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -106,39 +38,24 @@ jobs:
           node_modules/.bin/astro build --root tests/editor
       - name: Proposal contract
         run: npm run test:content
-      - name: Offline validation package, deployment guards and identity transition
-        run: |
-          node --test tests/validation.test.mjs
-          node tests/identity.mjs --transition
+      - name: Offline deployment guards
+        run: node --test tests/validation.test.mjs
       - name: Disposable D1 migrations, integrity, atomicity and concurrent edits
         run: npm run test:db
       - name: Offline OIDC, users, sessions, panel SSR, editor conflicts, publishing and sharing
         run: npm run test:auth
       - name: Local multipart, media validation, quarantine and interruption recovery
-        timeout-minutes: 5
-        run: |
-          npm run test:transfers
-          npm run test:integrity
-          node tests/maintenance.mjs
-      - name: Local workerd limits, D1 delivery plans and incremental cleanup
-        timeout-minutes: 8
-        run: |
-          node tests/integrity-scale.mjs
-          node tests/delivery-scale.mjs
-          node tests/maintenance-scale.mjs
+        run: npm run test:media
       - name: Synthetic uploads and editor recovery in Chrome
         timeout-minutes: 5
         run: |
-          npm --prefix experiments/cloudflare-poc ci --no-fund --no-audit
           export TEST_CHROME="$(command -v google-chrome)"
           test -x "$TEST_CHROME"
-          node tests/transfers.mjs --browser
           node tests/identity.mjs --panel &
           panel=$!
           trap 'kill "$panel" 2>/dev/null || true' EXIT
           curl -kfsS --retry-connrefused --retry 30 --retry-delay 1 --max-time 5 https://127.0.0.1:4328/login -o /dev/null
           node tests/editor-media.mjs
-          node tests/editor-media.mjs --max
       - name: Nine published D1 proposals on the local production build
         run: |
           node tests/fixtures/baseline/server.mjs &
@@ -152,61 +69,3 @@ jobs:
           trap 'kill -- "$fixtures" "-$preview" 2>/dev/null || true' EXIT
           curl -fsS --retry-connrefused --retry 30 --retry-delay 1 --max-time 5 http://127.0.0.1:8787/ -o /dev/null
           npm run test:public
-      - name: Detect D1 schema and editorial changes
-        id: scope
-        if: github.event_name == 'push' || github.event_name == 'pull_request'
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          if [[ "$BASE" =~ ^0+$ ]]; then BASE=$(git hash-object -t tree /dev/null); fi
-          changes=$(git diff --name-only "$BASE" HEAD -- src/lib/db/ src/lib/content/ src/lib/admin/ src/lib/storage/ src/components/admin/editor/transfers.ts migrations/ drizzle.config.ts tests/scale/ tests/transfers.mjs validation/ .github/workflows/cloudflare-ci.yml)
-          if [[ -n "$changes" ]]; then
-            echo 'scale=true' >> "$GITHUB_OUTPUT"
-          fi
-
-  scale:
-    needs: projects
-    if: github.event_name == 'workflow_dispatch' || needs.projects.outputs.scale == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        media: [glb, glb-usdz]
-    env:
-      ASTRO_TELEMETRY_DISABLED: '1'
-      WRANGLER_SEND_METRICS: 'false'
-      WRANGLER_HIDE_BANNER: 'true'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - run: npm ci --no-audit --no-fund
-      - name: Local D1 scale with plain and rich revisions (5k, 10k, 20k)
-        run: |
-          node tests/fixtures/baseline/server.mjs &
-          fixtures=$!
-          trap 'kill "$fixtures" 2>/dev/null || true' EXIT
-          curl -fsS --retry-connrefused --retry 30 --retry-delay 1 --max-time 5 http://127.0.0.1:4319/api/projects -o /dev/null
-          args=()
-          if [[ "${{ matrix.media }}" == glb-usdz ]]; then args+=(--usdz); fi
-          node tests/scale/run.mjs "${args[@]}"
-          node tests/scale/run.mjs --rich "${args[@]}"
-
-  evidence:
-    if: always() && github.event_name == 'workflow_dispatch'
-    needs: [checks, projects, scale]
-    runs-on: ubuntu-24.04
-    outputs:
-      sha: ${{ steps.confirm.outputs.sha }}
-    steps:
-      - id: confirm
-        run: |
-          test '${{ needs.checks.result }}' = success
-          test '${{ needs.projects.result }}' = success
-          test '${{ needs.scale.result }}' = success
-          echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"

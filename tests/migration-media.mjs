@@ -106,6 +106,12 @@ try {
     }
     assert.deepEqual(await query("PRAGMA foreign_key_check"), []);
     console.log("0005 → 0006 · rollback, referencias, históricos y controles conservados");
+    const lifecycle = migration("0007_media_lifecycle.sql");
+    await assert.rejects(db.batch([...lifecycle, db.prepare("INSERT INTO editorial_guard VALUES ('conflict')")]), /conflict/);
+    assert.deepEqual(await snapshot(), data);
+    await db.batch(lifecycle);
+    assert.deepEqual(await query("SELECT id FROM project_revisions WHERE state='historical'"), []);
+    assert.deepEqual(await query("PRAGMA foreign_key_check"), []);
     const edit = input => editProject(db, actor, { projectId, ...input });
     const [project] = await query("SELECT lock_version FROM projects");
     const draft = await edit({ action: "unarchive", lockVersion: project.lock_version });

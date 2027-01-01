@@ -11,6 +11,7 @@ export type Intent = Omit<Extract<EditorialCommand, { action: "write" }>, "media
 
 export const MiB = 1048576;
 export const partBytes = 8 * MiB;
+export const multipartBytes = 32 * MiB;
 export const limits = {
   image: { count: 40, size: 25, mime: ["image/jpeg", "image/png", "image/webp"] },
   video: { count: 6, size: 500, mime: ["video/mp4"] },
@@ -24,7 +25,7 @@ export const maxMetadata = 4 * MiB;
 export const recoveryMs = 24 * 60 * 60 * 1000;
 export function transfer(bytes: number) {
   if (!Number.isSafeInteger(bytes) || bytes <= 0) throw new RangeError("media:size");
-  return bytes < 32 * MiB ? { method: "put", parts: 1 } as const :
+  return bytes < multipartBytes ? { method: "put", parts: 1 } as const :
     { method: "multipart", parts: Math.ceil(bytes / partBytes) } as const;
 }
 
@@ -46,11 +47,16 @@ export function validateFiles(files: readonly FileSpec[]) {
   return total;
 }
 
+export const extensions = new Map([
+  ["image/jpeg", "jpg"], ["image/png", "png"], ["image/webp", "webp"], ["video/mp4", "mp4"],
+  ["model/gltf-binary", "glb"], ["model/vnd.usdz+zip", "usdz"],
+]);
+
+export const fileTypes = new Map([...extensions].map(([mime, ext]) => [`.${ext}`, mime]));
+fileTypes.set(".jpeg", "image/jpeg");
+
 export function keys(project: string, id: string, mime: string) {
-  const ext = new Map([
-    ["image/jpeg", "jpg"], ["image/png", "png"], ["image/webp", "webp"], ["video/mp4", "mp4"],
-    ["model/gltf-binary", "glb"], ["model/vnd.usdz+zip", "usdz"],
-  ]).get(mime);
+  const ext = extensions.get(mime);
   if (!ext || ![project, id].every(value => /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value))) {
     throw new Error("media:key");
   }

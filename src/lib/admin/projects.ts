@@ -31,12 +31,7 @@ export function parseFilters(params: URLSearchParams) {
 }
 export type Filters = NonNullable<ReturnType<typeof parseFilters>>;
 
-// En Archivados, mantener el nombre pendiente de restaurar, nunca otra revisión.
-const name = sql`coalesce(nullif(trim(d.name),''), live.name, case when p.archived_at is not null then (
-  select case when e.action='unpublished' then r.name end
-  from project_events e left join project_revisions r on r.id=e.revision_id
-  where e.project_id=p.id order by e.created_at desc,e.id desc limit 1
-) end, p.slug)`;
+const name = sql`coalesce(nullif(trim(d.name),''), live.name, p.slug)`;
 const status = sql`case when live.id is null then
   case when d.id is null then 'Sin publicar' else 'Borrador' end
   when d.id is null then 'Publicado' else 'Con cambios' end`;
@@ -59,7 +54,7 @@ export function listQuery(f: Filters) {
     f.sort === "created" ? sql`p.created_at` : sql`p.updated_at`;
   const ascending = (f.sort === "name") !== f.backwards;
   const direction = ascending ? sql`asc` : sql`desc`;
-  const conditions = [f.archived ? sql`p.archived_at is not null` : sql`p.archived_at is null`];
+  const conditions = [sql`p.deleted_at is null`, f.archived ? sql`p.archived_at is not null` : sql`p.archived_at is null`];
   if (f.owner) conditions.push(sql`p.updated_by = ${f.owner}`);
   if (f.days) conditions.push(sql`p.updated_at >= unixepoch() - ${Number(f.days) * 86400}`);
   if (f.status) conditions.push(sql`${status} = ${f.status}`);

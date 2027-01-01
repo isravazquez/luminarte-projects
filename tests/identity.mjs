@@ -4,7 +4,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
-import { provider } from "../experiments/cloudflare-poc/validation/auth.mjs";
+import { provider } from "./provider.mjs";
 import { editorTests } from "./editor-identity.mjs";
 import { mediaBucket } from "../src/lib/storage/sign.ts";
 import { triangle } from "./fixtures/media-7d/samples.mjs";
@@ -14,8 +14,7 @@ const origin = "https://projects.invalid";
 const account = "a".repeat(32);
 const endpoint = `https://${account}.r2.cloudflarestorage.com`;
 const interactive = process.argv.includes("--panel");
-const transitioning = process.argv.includes("--transition");
-assert.ok(!(interactive && transitioning));
+
 const panel = interactive ? await import("./panel/local.mjs") : null;
 const google = provider(origin);
 const secret = () => randomBytes(32).toString("hex");
@@ -98,29 +97,6 @@ async function exercise(mf, db) {
   const edit = (...args) => command("/api/editorial", ...args);
 
   const id = randomUUID();
-  if (transitioning) {
-    const { transition } = await import("./transition.mjs");
-    await transition(db, id, send);
-    const admin = await login({});
-    assert.equal((await (await check(200, session, admin)).json()).id, id);
-    await check(303, logout, admin, "");
-    await check(401, session, admin);
-    await check(403, ...await begin({ sub: "99999" }));
-    const second = await login({});
-    assert.equal((await (await check(200, session, second)).json()).id, id);
-    assert.equal(await count("user"), 1);
-    assert.equal(await count("account"), 1);
-    assert.ok(await db.prepare(`SELECT 1 FROM active_google g JOIN account a ON a.user_id=g.id
-      WHERE g.id=? AND g.role='admin' AND a.provider_id='google' AND a.password IS NULL
-      AND a.access_token IS NULL AND a.refresh_token IS NULL AND a.id_token IS NULL`).bind(id).first());
-    await assert.rejects(run("UPDATE user SET role='employee'"), /last_admin/);
-    const editor = await check(200, `${listing}/new`, second);
-    assert.ok(editor.headers.get("content-security-policy").includes("connect-src 'self';"));
-    await command("/api/media/uploads", 404, second, {}, { "x-editor-user": id });
-    assert.equal(await count("media_uploads"), 0);
-    console.log("OK · D1 actualizada, rollback, vínculo Google conservado y segundo acceso");
-    return;
-  }
   await check(403, ...await begin());
   assert.equal(await count("user"), 0);
   await run(`INSERT INTO user(id,name,email,role,status) VALUES (?,'Test','synthetic.admin@gmail.com','admin','pending')`, id);
@@ -209,14 +185,7 @@ async function exercise(mf, db) {
   console.log("OK · autorización, origen, usuario, lote firmado y cancelación multimedia");
 
   const invite = { action: "invite", name: "Staff", email: staff.email.toUpperCase() };
-  const maintenance = (status, who, body, user = id) =>
-    command("/api/media/maintenance", status, who, body, { "x-editor-user": user });
-  await maintenance(401, "", { action: "simulate" });
-  await maintenance(403, admin, { action: "apply-batch" }, randomUUID());
-  await maintenance(400, admin, { action: "simulate", apply: true });
-  assert.equal((await (await maintenance(200, admin, { action: "simulate" })).json()).mode, "dry-run");
-  assert.equal(await (await mf.getR2Bucket("MEDIA_BUCKET")).head("maintenance/7g.json"), null);
-  assert.equal((await (await maintenance(200, admin, { action: "apply-batch" })).json()).mode, "apply");
+  await command("/api/media/maintenance", 404, admin, { action: "apply-batch" });
   await users(401, "", invite);
   await users(403, admin, invite, { origin: "https://other.invalid" });
   await users(400, admin, { ...invite, email: "alias+test@gmail.com" });
@@ -252,7 +221,6 @@ async function exercise(mf, db) {
   const originalIdentity = await identity();
   const rename = { ...change("rename"), name: "Nombre interno" };
   await users(403, employeeSession, rename);
-  await maintenance(403, employeeSession, { action: "apply-batch" }, employee.id);
   await users(400, admin, { ...rename, email: "synthetic.other@gmail.com" });
   await users(400, admin, { ...rename, name: " " });
   await users(409, admin, { ...rename, expected: 1 });
@@ -391,9 +359,9 @@ async function exercise(mf, db) {
   await media(404);
   await media(404, visible, { method: "HEAD", who: admin });
   await preview("Segunda", "", `?revisionId=${first.revisionId}`);
-  for (const action of ["archive", "unarchive", "restore", "unpublish"]) {
+  for (const action of ["archive", "unarchive", "unpublish"]) {
     await edit(403, employeeSession, { action, projectId, lockVersion: second.lockVersion,
-      ...(["restore", "unpublish"].includes(action) ? { revisionId: first.revisionId } : {}) });
+      ...(action === "unpublish" ? { revisionId: first.revisionId } : {}) });
   }
   const manage = async (action, { lockVersion }, revisionId) =>
     (await edit(200, admin, { action, projectId, lockVersion, revisionId })).json();
@@ -401,8 +369,14 @@ async function exercise(mf, db) {
   assert.match(await panel(employeeSession), /Sin proyectos/);
   assert.match(await panel(admin, "?view=archived"), /data-project="Segunda"/);
   await preview("Segunda");
+  const deletion = { action: "delete", projectId, lockVersion: archived.lockVersion };
+  await edit(400, admin, deletion);
+  await edit(403, employeeSession, { ...deletion, confirmed: true });
   const reopened = await manage("unarchive", archived);
-  const restored = await manage("restore", reopened, first.revisionId);
+  await edit(400, admin, { action: "restore", projectId, lockVersion: reopened.lockVersion, revisionId: first.revisionId });
+  const fresh = await manage("draft", reopened);
+  const restored = await (await edit(200, employeeSession, { ...save, ...fresh,
+    media: [{ assetId: image, kind: "image", position: 0, altText: null }] })).json();
   await preview("Segunda");
   const recovered = await (await publish(restored)).json();
   assert.ok(original === await preview("Primera"));
@@ -434,9 +408,20 @@ async function exercise(mf, db) {
   assert.equal(await db.prepare("SELECT published_by FROM project_revisions WHERE state='published' AND project_id=?")
     .bind(projectId).first("published_by"), employee.id);
   await media(401, privateFile, { who: employeeSession });
-  await manage("unpublish", activeLive, restored.revisionId);
+  const withdrawn = await manage("unpublish", activeLive, restored.revisionId);
   await media(404, visible, { range: "bytes=0-1" });
   await media(200, privateFile, { who: admin });
+  const republished = await (await edit(200, admin, { ...withdrawn, projectId, action: "publish" },
+    { "x-editor-user": id })).json();
+  const retired = await manage("archive", republished);
+  await media(200);
+  await edit(409, admin, { ...deletion, confirmed: true });
+  await edit(200, admin, { ...deletion, lockVersion: retired.lockVersion, confirmed: true });
+  await preview(null);
+  await media(404);
+  await media(404, visible, { method: "HEAD" });
+  await media(404, visible, { range: "bytes=0-1" });
+  assert.doesNotMatch(await panel(admin, "?view=archived"), /data-project="Primera"/);
   console.log("OK · GET, HEAD, Range, D1, R2, permisos, concurrencia, histórico, archivo y revocación");
   assert.doesNotMatch(await panel(admin), /data-share=/);
   await check(404, "/admin/share/identity-test", admin);
@@ -512,7 +497,7 @@ async function exercise(mf, db) {
 }
 
 try {
-  if (!transitioning) execFileSync(resolve("node_modules/.bin/wrangler"),
+  execFileSync(resolve("node_modules/.bin/wrangler"),
     ["d1", "migrations", "apply", "DB", "--local", "--config", "wrangler.jsonc", "--persist-to", root],
     { env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" } });
   const mf = new Miniflare(convertV4MiniflareOptions({
@@ -525,7 +510,7 @@ try {
     d1Databases: { DB: config.d1_databases.find(b => b.binding === "DB").database_id },
     r2Buckets: { MEDIA_BUCKET: "synthetic" },
     bindings: { ...google.bindings, AUTH_ORIGIN: origin, BETTER_AUTH_SECRET: secret(),
-      MEDIA_ACCOUNT_ID: transitioning ? "" : account, MEDIA_S3_ENDPOINT: endpoint, MEDIA_BUCKET_NAME: mediaBucket,
+      MEDIA_ACCOUNT_ID: account, MEDIA_S3_ENDPOINT: endpoint, MEDIA_BUCKET_NAME: mediaBucket,
       MEDIA_ACCESS_ID: secret(), MEDIA_ACCESS_SECRET: secret(),
       MEDIA_ORIGIN: panel?.local ?? "https://media.example.invalid" },
     outboundService: request => google.respond(request),
@@ -534,7 +519,11 @@ try {
     const db = await mf.getD1Database("DB");
     if (panel) {
       await panel.serve({ mf, db, google, origin, staff, claims: process.argv.includes("--employee") ? staff : {} });
-    } else await exercise(mf, db);
+    } else {
+      const worker = await mf.getWorker();
+      assert.equal((await worker.scheduled({ cron: "0 9 * * *" })).outcome, "ok");
+      await exercise(mf, db);
+    }
   } finally {
     await mf.dispose();
   }

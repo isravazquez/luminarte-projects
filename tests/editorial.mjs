@@ -114,7 +114,6 @@ export async function editorialTests(db) {
   await rejected(ana, save(next, "Sesión revocada", []), "access");
   actors.set(ana, await syntheticActor(db, ana));
   await rejected(ana, { ...save(next, "Otro", media), slug: "otro-enlace" }, "permanent");
-  await rejected(admin, { ...next, action: "restore", revisionId: v.revisionId }, "draft");
   const pending = await submit(leo, save(next, "Segunda", [files[4]]));
   const republish = { ...pending, action: "publish" };
   await rejected(leo, republish, "media");
@@ -138,17 +137,12 @@ export async function editorialTests(db) {
     kind: "image", position: 0, alt_text: files[4].altText,
   }]);
   assert.equal((await rows("SELECT id FROM project_events WHERE action='published'")).length, 2);
-  assert.deepEqual(await content(v.revisionId), first);
+  assert.deepEqual(await content(v.revisionId), []);
   console.log("OK publicación simultánea, reintento, recurso sin clave y fallo tardío con rollback");
 
-  const restore = { ...second, action: "restore", revisionId: v.revisionId };
-  await rejected(ana, restore, "access");
-  const recovered = await submit(admin, restore);
-  assert.deepEqual(await read(), replacement);
-  assert.notEqual(recovered.revisionId, v.revisionId);
-  assert.deepEqual(await content(recovered.revisionId), first);
-  await rejected(admin, { ...restore, lockVersion: recovered.lockVersion }, "draft");
-  await rejected(admin, restore, "conflict");
+  const recovered = await submit(admin, { ...second, action: "draft" });
+  const replacementContent = await content(pending.revisionId);
+  assert.deepEqual(await content(recovered.revisionId), replacementContent);
   const archive = { ...recovered, action: "archive" };
   const edit = save(recovered, "Edición", reverse);
   const simultaneous = await race(submit(admin, archive), submit(ana, edit));
@@ -158,18 +152,16 @@ export async function editorialTests(db) {
   assert.deepEqual(await published(), [{ id: pending.revisionId, published_by: leo }]);
   const active = await submit(admin, { ...archived, action: "unarchive" });
   await rejected(ana, edit, "conflict");
-  assert.equal((await content(active.revisionId))[0].name, simultaneous.winner === 0 ? form.name : edit.name);
+  assert.equal((await content(active.revisionId))[0].name, simultaneous.winner === 0 ? replacement.name : edit.name);
   const discarded = await submit(leo, { ...active, action: "discard" });
   assert.equal(discarded.revisionId, null);
-  assert.deepEqual(await rows("SELECT revision_id FROM project_events WHERE action='revision_restored'"),
-    [{ revision_id: null }]);
-  assert.deepEqual(await content(v.revisionId), first);
   const off = await submit(admin, { ...discarded, action: "unpublish", revisionId: pending.revisionId });
   assert.equal(await read(), null);
   assert.deepEqual(await published(), []);
-  assert.deepEqual(await content(off.revisionId), await content(pending.revisionId));
+  assert.deepEqual(await content(off.revisionId), replacementContent);
   const cleared = await submit(ana, { ...off, action: "discard" });
-  const copy = await submit(admin, { ...restore, lockVersion: cleared.lockVersion });
+  const blank = await submit(admin, { ...cleared, action: "draft" });
+  const copy = await submit(admin, save(blank, form.name, media));
   assert.equal(await read(), null);
   await rejected(ana, { ...save(copy, "Otro", media), slug: "otro-enlace" }, "permanent");
   const final = await race(submit(leo, save(copy, "Nueva", reverse)), submit(ana, { ...copy, action: "publish" }));
@@ -199,10 +191,10 @@ export async function editorialTests(db) {
   assert.equal(visible.bloom, "off");
   assert.deepEqual(visible.lines, richText.lines);
   const withdraw = { ...release, action: "unpublish", revisionId: formatted.revisionId };
-  await run("CREATE TRIGGER skip_options BEFORE INSERT ON revision_options BEGIN SELECT RAISE(IGNORE); END");
+  await run("CREATE TRIGGER skip_withdraw BEFORE UPDATE OF state ON project_revisions BEGIN SELECT RAISE(IGNORE); END");
   await rejected(admin, withdraw, "conflict");
   assert.deepEqual(await read(), visible);
-  await run("DROP TRIGGER skip_options");
+  await run("DROP TRIGGER skip_withdraw");
   const kept = await submit(admin, withdraw);
   assert.deepEqual(await details(kept.revisionId), expected);
   assert.equal(await read(), null);
@@ -211,7 +203,7 @@ export async function editorialTests(db) {
   const archivedLive = await submit(admin, { ...again, action: "archive" });
   assert.deepEqual(await read(), visible);
   const removed = await submit(admin, { ...archivedLive, action: "unpublish", revisionId: kept.revisionId });
-  assert.equal(removed.revisionId, null);
+  assert.equal(removed.revisionId, kept.revisionId);
   assert.equal(await read(), null);
   const restored = await submit(admin, { ...removed, action: "unarchive" });
   assert.deepEqual(await details(restored.revisionId), expected);

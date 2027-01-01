@@ -134,10 +134,7 @@ export async function probes(db, n, rich = false) {
     assert.equal(media.length, usdz ? 9 : 8);
     const saved = await run("save", id, { ...draft, action: "save", media, name: "Actualizado", description: "Local" });
     const published = await run("republish", id, { ...saved, action: "publish" });
-    const source = await db.prepare("SELECT id,name FROM project_revisions WHERE project_id=? AND revision_number=1")
-      .bind(id).first();
-    const restored = await run("restore", id, { ...published, action: "restore", revisionId: source.id }, admin);
-    assert.equal(await db.prepare("SELECT name FROM project_revisions WHERE id=?").bind(restored.revisionId).first("name"), source.name);
+    const restored = await run("newDraft", id, { ...published, action: "draft" }, admin);
     const discarded = await run("discard", id, { ...restored, action: "discard" });
     const archived = await run("archive", id, { ...discarded, action: "archive" }, admin);
     const active = await run("unarchive", id, { ...archived, action: "unarchive" }, admin);

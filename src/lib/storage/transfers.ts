@@ -134,20 +134,3 @@ export async function cancelTransfers(db: D1Database, actor: Actor, bucket: R2Bu
   await abortUploads(bucket, uploads.results);
   return { cancelled: true };
 }
-
-// La reserva vencida ya no se puede firmar ni confirmar. Si falla el aborto,
-// conservar el identificador en D1 para que el próximo barrido vuelva a intentarlo.
-export async function expireTransfers(db: D1Database, bucket: R2Bucket) {
-  const due = await db.prepare(`SELECT id,pending_key,CASE WHEN etag IS NULL THEN multipart_id END multipart_id FROM media_uploads
-    WHERE status IN ('reserved','uploading','verifying','prepared') AND expires_at<=unixepoch()
-      AND coalesce(lease_until,0)<=unixepoch() LIMIT 25`)
-    .all<Abandoned & { id: string }>();
-  await abortUploads(bucket, due.results.filter(row => row.multipart_id));
-  if (!due.results.length) return 0;
-  const result = await db.prepare(`UPDATE media_uploads SET status='expired',version=version+1,
-    updated_at=unixepoch(),lease_until=NULL WHERE id IN (SELECT value FROM json_each(?))
-    AND status IN ('reserved','uploading','verifying','prepared') AND expires_at<=unixepoch()
-    AND coalesce(lease_until,0)<=unixepoch()`)
-    .bind(JSON.stringify(due.results.map(row => row.id))).run();
-  return result.meta.changes;
-}

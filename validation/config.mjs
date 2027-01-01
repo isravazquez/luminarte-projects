@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import corsPolicy from "./cors.json" with { type: "json" };
-import { validationDatabaseId } from "../experiments/cloudflare-poc/validation/preflight.mjs";
 import { mediaBucket } from "../src/lib/storage/sign.ts";
 
+export const validationDatabaseId = "bdefdd6b-bce5-4d08-b49c-b429d783aec0";
 export const worker = "luminarte-projects";
 export const origin = `https://${worker}.luminarte.workers.dev`;
 export const production = "https://projects.luminarte.mx";
@@ -72,6 +72,7 @@ export function validationConfig(build, env, inventory) {
     name: worker, account_id: account, main: build.main, no_bundle: true, rules: build.rules,
     compatibility_date: build.compatibility_date, compatibility_flags: build.compatibility_flags,
     assets: build.assets, workers_dev: site === origin, preview_urls: false, keep_vars: true,
+    triggers: { crons: ["0 9 * * *"] },
     observability: { enabled: false, redact_query_string: true },
     d1_databases: [{ binding: "DB", database_name: application, database_id: validationDatabaseId,
       migrations_dir: "../../migrations" }],

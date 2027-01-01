@@ -123,13 +123,6 @@ export async function advance(db: D1Database, actor: Actor, id: string, version:
   return row;
 }
 
-export function expire(db: D1Database) {
-  // Los multipart abiertos requieren primero el aborto R2 de expireTransfers.
-  return db.prepare(`UPDATE media_uploads SET status='expired',version=version+1,updated_at=unixepoch(),lease_until=NULL
-    WHERE id IN (SELECT id FROM media_uploads WHERE status IN ('reserved','uploading','verifying','prepared')
-      AND multipart_id IS NULL AND expires_at<=unixepoch() AND coalesce(lease_until,0)<=unixepoch() LIMIT 50)`).run();
-}
-
 export async function cancel(db: D1Database, actor: Actor, operation: string) {
   const [, update] = await db.batch([
     requireAccess(db, actor, false),
@@ -139,18 +132,6 @@ export async function cancel(db: D1Database, actor: Actor, operation: string) {
       .bind(operation, actor.userId),
   ]);
   return update.meta.changes;
-}
-
-// Solo reutilizaciones sin objetos propios. Los demás grupos requieren conciliar R2.
-export function purgeReceipts(db: D1Database) {
-  return db.prepare(`DELETE FROM media_uploads WHERE operation_id IN (
-    SELECT u.operation_id FROM media_uploads u
-    WHERE u.status IN ('committed','cancelled','expired','failed') AND u.expires_at<=unixepoch()-604800
-      AND NOT EXISTS (SELECT 1 FROM media_uploads s WHERE s.operation_id=u.operation_id
-        AND (s.method<>'reuse' OR s.status IN ('reserved','uploading','verifying','prepared')
-          OR max(s.updated_at,s.expires_at)>unixepoch()-604800))
-    LIMIT 10
-  )`).run();
 }
 
 export async function commit(db: D1Database, actor: Actor, operation: string, input: Intent) {

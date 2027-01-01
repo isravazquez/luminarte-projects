@@ -6,7 +6,8 @@ import { stripTypeScriptTypes } from "node:module";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { syntheticActor } from "./actors.mjs";
 import { reserve, commit } from "../src/lib/storage/reservations.ts";
-import { authorizeParts, cancelTransfers, expireTransfers, receive } from "../src/lib/storage/transfers.ts";
+import { cleanMedia } from "../src/lib/storage/maintenance.ts";
+import { authorizeParts, cancelTransfers, receive } from "../src/lib/storage/transfers.ts";
 import { MiB, partBytes } from "../src/lib/storage/contracts.ts";
 import { signPut } from "../src/lib/storage/sign.ts";
 import { cors } from "../validation/config.mjs";
@@ -220,9 +221,9 @@ try {
       unixepoch()-100,unixepoch()-1,'uploading',? FROM media_uploads WHERE id=?`)
     .bind(expired, uuid(), uuid(), dangling.key, uuid(), dangling.uploadId, extra.id).run();
   await assert.rejects(sign(expired, [1]), /conflict/);
-  assert.equal(await expireTransfers(db, bucket), 1);
-  assert.equal(await expireTransfers(db, bucket), 0);
-  await assert.rejects(dangling.uploadPart(1, "x"));
+  assert.equal((await cleanMedia(db, bucket)).expired, 1);
+  assert.equal((await cleanMedia(db, bucket)).expired, 0);
+  await dangling.abort(); // R2 aplica el vencimiento nativo fuera de Miniflare.
   const revoked = await user();
   const [privateRow] = await reserve(db, revoked, uuid(), input([12]));
   await db.prepare("DELETE FROM session WHERE id=?").bind(revoked.sessionId).run();
@@ -231,7 +232,7 @@ try {
 
   if (process.argv.includes("--browser")) {
     // Solo en el laboratorio local con Playwright ya instalado para el experimento 1D.
-    const { chromium } = await import("../experiments/cloudflare-poc/node_modules/playwright/index.mjs");
+    const { chromium } = await import("playwright");
     const browser = await chromium.launch({ executablePath: process.env.TEST_CHROME });
     try {
       const body = input([32 * MiB - 1, 32 * MiB, 220 * MiB]);

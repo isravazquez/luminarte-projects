@@ -1,10 +1,10 @@
-// Ejecutar solo contra demo:panel en una copia aislada con Playwright experimental.
+// Ejecutar solo contra demo:panel en una copia aislada con Playwright.
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { triangle, video } from "./fixtures/media-7d/samples.mjs";
-import { chromium } from "../experiments/cloudflare-poc/node_modules/playwright/index.mjs";
+import { chromium } from "playwright";
 
 const local = "https://127.0.0.1:4328";
 const dir = mkdtempSync(join(tmpdir(), "editor-media-"));
@@ -52,11 +52,7 @@ try {
   await p.waitForSelector("#rows");
   if (size === 32) {
     await p.goto(local + "/admin/projects?view=archived");
-    await p.click("#maintenance summary");
-    await p.click("#maintenance button:text-is('Simular revisión')");
-    await p.waitForSelector("#maintenance [role=status]:text('Simulación sin cambios')");
-    await p.click("#maintenance button:text-is('Aplicar un lote')");
-    await p.waitForSelector("#maintenance [role=status]:text('Lote aplicado')");
+    assert.equal(await p.locator("#maintenance").count(), 0);
   }
   await p.goto(local + "/admin/projects/new");
   await p.fill("#name", "Prueba multimedia");

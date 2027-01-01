@@ -83,54 +83,10 @@ const elapsed = (m: number) => m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m 
     {previous && <a rel="prev" href={previous}>Anterior</a>}
     {next && <a rel="next" href={next}>Siguiente</a>}
   </div>}
-  {archived && viewer.role === "admin" && (
-    <details id="maintenance" data-actor={viewer.userId}>
-      <summary>Mantenimiento de archivos</summary>
-      <p>Revisa un lote de temporales y archivos sin referencias. Solo se eliminan después de al menos siete días en cuarentena y una nueva comprobación.</p>
-      <button type="button">Simular revisión</button>
-      <button type="button" hidden>Aplicar un lote</button>
-      <p role="status"></p>
-    </details>
-  )}
   <Distribution />
 </Shell>
-<style>
-  #maintenance { max-width: 65ch; margin: 2rem 0; line-height: 1.55; }
-  #maintenance summary { cursor: pointer; font-weight: 600; }
-</style>
 <script>
   import "./distribution";
-  const maintenance = document.querySelector<HTMLElement>("#maintenance");
-  if (maintenance) {
-    const [simulate, apply] = maintenance.querySelectorAll("button");
-    const output = maintenance.querySelector('[role="status"]')!;
-    async function run(write: boolean) {
-      if (write && !confirm("¿Aplicar un lote de mantenimiento? Se volverán a comprobar las referencias antes de eliminar archivos.")) return;
-      simulate.disabled = apply.disabled = true;
-      apply.hidden = true;
-      output.textContent = "Revisando archivos…";
-      try {
-        const response = await fetch("/api/media/maintenance", {
-          method: "POST", redirect: "error", headers: { "Content-Type": "application/json",
-            "X-Editor-User": maintenance!.dataset.actor! },
-          body: JSON.stringify({ action: write ? "apply-batch" : "simulate" }),
-        });
-        if (response.status === 409) { output.textContent = "Ya hay una revisión en curso."; return; }
-        if (!response.ok) throw Error();
-        const r = await response.json() as { checked: number; quarantined: number; deleted: number;
-          candidates: number; expired: number; issues: number };
-        output.textContent = `${write ? "Lote aplicado" : "Simulación sin cambios"}. Revisados: ${r.checked}. ` +
-          `Cuarentena: ${r.quarantined}. Reservas vencidas: ${r.expired}. ` +
-          (write ? `Eliminados: ${r.deleted}.` : `Candidatos a eliminación: ${r.candidates}.`) +
-          (r.issues ? ` Incidencias: ${r.issues}.` : "");
-        apply.hidden = write;
-      } catch {
-        output.textContent = "No se pudo confirmar la revisión. Comprueba tu sesión y vuelve a simular.";
-      } finally { simulate.disabled = apply.disabled = false; }
-    }
-    simulate.onclick = () => void run(false);
-    apply.onclick = () => void run(true);
-  }
   const filters = document.querySelector<HTMLElement>("#filters")!;
   const toggle = document.querySelector<HTMLButtonElement>("#filter-toggle")!;
   const sort = document.querySelector("#sort")!;

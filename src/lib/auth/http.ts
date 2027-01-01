@@ -4,7 +4,6 @@ import { editProject, EditorialError } from "../db/editorial";
 import { authorizedSession, createAuth } from "./options";
 import { editorialCommand, manageUser, userCommand } from "./commands";
 import { mediaCommand, type MediaBindings } from "../storage/http";
-import { reconcile } from "../storage/maintenance";
 
 // Opcionales para que las propuestas públicas funcionen sin configurar identidad.
 type Bindings = MediaBindings & {
@@ -21,7 +20,7 @@ const session = "/api/auth/session";
 const routes = new Map([
   [start, "POST"], [logout, "POST"], [callback, "GET"], [session, "GET"],
   ["/api/users", "POST"], ["/api/editorial", "POST"],
-  ["/api/media/uploads", "POST"], ["/api/media/maintenance", "POST"],
+  ["/api/media/uploads", "POST"],
 ]);
 const privateHeaders = {
   "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow",
@@ -71,8 +70,7 @@ async function handle(request: Request, bindings: Bindings & { DB: D1Database })
   if (path === "/login") return !url.search && request.method === "GET" ? "google" as const : empty();
   if ((url.search && path !== callback) || routes.get(path) !== request.method) return empty();
 
-  const command = path === "/api/users" || path === "/api/editorial" || path === "/api/media/uploads" ||
-    path === "/api/media/maintenance";
+  const command = path === "/api/users" || path === "/api/editorial" || path === "/api/media/uploads";
   if (post && (request.headers.get("origin") !== origin || request.headers.get("sec-fetch-site") === "cross-site" ||
       request.headers.get("content-type")?.split(";")[0] !==
         (command ? "application/json" : "application/x-www-form-urlencoded"))) {
@@ -95,19 +93,6 @@ async function handle(request: Request, bindings: Bindings & { DB: D1Database })
     if (!actor) return empty(401);
     if (path === session) return json({ id: actor.userId, role: actor.role, expiresAt: actor.expiresAt });
     const body: unknown = await request.json().catch(() => null);
-    if (path === "/api/media/maintenance") {
-      if (actor.role !== "admin" || request.headers.get("x-editor-user") !== actor.userId) return empty(403);
-      if (!bindings.MEDIA_BUCKET) return empty(503);
-      if (!body || typeof body !== "object" || !("action" in body) || Object.keys(body).length !== 1 ||
-          (body.action !== "simulate" && body.action !== "apply-batch")) return empty(400);
-      const { cursor: _cursor, events, ...report } = await reconcile(DB, bindings.MEDIA_BUCKET,
-        { apply: body.action === "apply-batch" });
-      if (events.some(e => e.code === "busy")) return empty(409);
-      if (events.some(e => e.code === "interrupted")) return empty(503);
-      return json({ ...report, candidates: events.filter(e => e.code === "would-delete").length,
-        issues: events.filter(e => !["would-delete", "would-confirm", "quarantine", "purge",
-          "deleted", "confirmed", "abort"].includes(e.code)).length });
-    }
     if (path === "/api/media/uploads") {
       if (request.headers.get("x-editor-user") !== actor.userId) return empty(403);
       const reply = await mediaCommand(DB, actor, bindings, body);

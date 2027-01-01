@@ -1,7 +1,4 @@
-const extensions = new Map([
-  ["image/jpeg", "jpg"], ["image/png", "png"], ["image/webp", "webp"],
-  ["video/mp4", "mp4"], ["model/gltf-binary", "glb"], ["model/vnd.usdz+zip", "usdz"],
-]);
+import { extensions } from "./contracts.ts";
 const slugPattern = /^[a-z0-9][a-z0-9-]{1,118}[a-z0-9]$/;
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 

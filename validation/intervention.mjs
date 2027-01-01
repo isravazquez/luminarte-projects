@@ -108,7 +108,7 @@ function wrangler(...args) {
 }
 
 async function tip() {
-  const res = await fetch(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/git/ref/heads/refactor/cloudflare`,
+  const res = await fetch(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/git/ref/heads/${env.RELEASE_BRANCH}`,
     { ...options(), headers: { Authorization: `Bearer ${env.GH_TOKEN}` } });
   assert.ok(res.ok && (await res.json()).object.sha === env.GITHUB_SHA);
 }
@@ -128,31 +128,9 @@ async function smoke(origin) {
   }
 }
 
-// Solo la transición desde la versión con clave aprobada. No modificar otros secretos.
-async function retireGate(state) {
-  for (const name of ["AUTH_GATE", "VALIDATION_GATE"]) {
-    if (!state.bindings.some(b => b.type === "secret_text" && b.name === name)) continue;
-    const active = await inventory();
-    assert.equal(active.versions[0].id, state.versions[0].id);
-    const result = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/${script}/secrets/${name}`,
-      { ...options(), method: "DELETE", headers: { Authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}` } });
-    assert.ok(result.ok && (await result.json()).success);
-    state = await inventory();
-    assert.ok(!state.bindings.some(b => b.name === name));
-  }
-  return state;
-}
-
 let phase = "autorización";
 try {
   const action = intent(env);
-  const migrate = !!env.COMMERCIAL_APP_SHA;
-  if (migrate) {
-    assert.equal(env.COMMERCIAL_APP_SHA, "603a351020601524e24051dd24f21b0baa90f25f");
-    assert.equal(action, "deploy");
-    process.chdir(env.APP_ROOT);
-    console.log("Aplicación fijada:", env.COMMERCIAL_APP_SHA);
-  }
   assert.ok(/^[a-f0-9]{32}$/.test(account) && env.CLOUDFLARE_API_TOKEN && env.GH_TOKEN);
   const secrets = runtimeSecrets(env);
   await tip();
@@ -162,7 +140,7 @@ try {
   console.log("Versión Worker (huella)", version);
   if (action === "deploy") assert.ok(env.CONFIRM_INTEGRATION === `deploy:${env.GITHUB_SHA}:${version}`);
   phase = "origen D1";
-  await database(migrate ? current.slice(0, -1) : current);
+  await database();
   phase = "R2 privado y preflight CORS";
   state.bucket = await storage(secrets, state.origin);
   phase = "paquete integrado";
@@ -173,34 +151,13 @@ try {
     phase = "punta de rama y versión previa";
     await tip();
     assert.ok(digest((await inventory()).versions[0].id) === version);
-    if (migrate) {
-      phase = "0006: inventario, Time Travel e importación atómica";
-      const { migrateCommercial } = await import("./commercial.mjs");
-      await migrateCommercial(read, timestamp =>
-        api(`${db}/time_travel/bookmark?timestamp=${encodeURIComponent(timestamp)}`),
-        file => wrangler("d1", "execute", application, "--remote", "--yes", "--file", file));
-      phase = "0006: esquema, historial e integridad";
-      await database();
-      await tip();
-      assert.ok(digest((await inventory()).versions[0].id) === version);
-      console.log("OK · 0006, diez migraciones, esquema, integridad y referencias");
-    }
     phase = "publicación integrada";
     wrangler("deploy", "--keep-vars");
     phase = "verificación del Worker publicado";
-    let active = await inventory();
+    const active = await inventory();
     assert.notEqual(digest(active.versions[0].id), version);
     assert.equal(active.origin, state.origin);
     await smoke(active.origin);
-    if (version === "546f0938f9de97f7dd4a110889f8f74e005ebfcc1e7b72fe494779eb48691d67") {
-      phase = "retirada de las claves experimentales";
-      active = await retireGate(active);
-      assert.equal(active.origin, state.origin);
-      await smoke(active.origin);
-      const [counts] = await read(`SELECT (SELECT count(*) FROM projects) AS projects,
-        (SELECT count(*) FROM assets) AS assets, (SELECT count(*) FROM active_google WHERE role='admin') AS admins`);
-      console.log("Acceso Google y denegación anónima OK; inventario", counts);
-    }
     console.log("Nueva versión Worker (huella)", digest(active.versions[0].id));
     console.log("OK · actualización y despliegue integrados");
   }

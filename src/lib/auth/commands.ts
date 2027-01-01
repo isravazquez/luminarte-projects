@@ -26,7 +26,8 @@ export const editorialCommand = z.discriminatedUnion("action", [
   }),
   z.strictObject({ action: z.literal("create"), projectId: id, slug }),
   z.strictObject({ action: z.enum(["draft", "archive", "unarchive"]), ...project }),
-  z.strictObject({ action: z.enum(["restore", "unpublish"]), ...revision }),
+  z.strictObject({ action: z.literal("unpublish"), ...revision }),
+  z.strictObject({ action: z.literal("delete"), confirmed: z.literal(true), ...project }),
   z.strictObject({ action: z.enum(["publish", "discard"]), ...draft }),
   z.strictObject({
     action: z.literal("save"), ...draft, slug: slug.optional(), name: z.string().trim().min(1), description: z.string(), media,

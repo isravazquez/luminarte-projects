@@ -9,7 +9,6 @@ import { extname, join } from "node:path";
 import { projects } from "./src/projects.ts";
 import { partBytes } from "../../src/lib/storage/contracts.ts";
 import { Readable } from "node:stream";
-import { maintenanceTimer } from "../../src/lib/storage/maintenance.ts";
 
 async function seed(db) {
   if (await db.prepare("SELECT EXISTS(SELECT 1 FROM user) AS used").first("used")) return;
@@ -118,8 +117,7 @@ export async function serve({ mf, db, google, origin, claims, staff }) {
       const editorial = post && path === "/api/editorial";
       const media = post && path === "/api/media/uploads";
       const users = post && path === "/api/users";
-      const maintenance = post && path === "/api/media/maintenance";
-      const command = editorial || users || media || maintenance;
+      const command = editorial || users || media;
       // Transporte de pruebas: cada permiso emitido por el Worker se canjea una vez en loopback.
       if (req.method === "PUT") {
         const ticket = tickets.get(path);
@@ -170,7 +168,7 @@ export async function serve({ mf, db, google, origin, claims, staff }) {
         method: body === undefined ? "GET" : "POST", redirect: "manual", body,
         headers: { cookie, "cf-connecting-ip": "192.0.2.1", "sec-fetch-site": "same-origin",
           ...(body === undefined ? {} : { origin, "content-type": type }),
-          ...(editorial || media || maintenance ? { "x-editor-user": req.headers["x-editor-user"] ?? "" } : {}) },
+          ...(editorial || media ? { "x-editor-user": req.headers["x-editor-user"] ?? "" } : {}) },
       });
       const cookies = response => response.headers.getSetCookie().map(c => c.split(";")[0]).join("; ");
       const cookie = req.headers.cookie || "";
@@ -178,10 +176,9 @@ export async function serve({ mf, db, google, origin, claims, staff }) {
       if (command) {
         req.setEncoding("utf8");
         for await (const part of req) payload += part;
-        const allowed = maintenance ? ["simulate", "apply-batch"]
-          : media ? ["reserve", "sign", "receive", "verify", "cancel", "commit"]
+        const allowed = media ? ["reserve", "sign", "receive", "verify", "cancel", "commit"]
           : users ? ["invite", "role", "rename", "disable", "activate", "revoke"]
-          : ["write", "publish", "archive", "unarchive", "unpublish"];
+          : ["write", "publish", "archive", "unarchive", "unpublish", "delete"];
         if (!allowed.includes(JSON.parse(payload)?.action)) return failure(res, 403);
       }
       const employee = url.search === "?employee=1";
@@ -231,22 +228,14 @@ export async function serve({ mf, db, google, origin, claims, staff }) {
     listener.once("error", reject);
     listener.listen(port, "127.0.0.1", resolve);
   });
-  let maintenance;
   try {
     await listen(server, 4328);
     await listen(redirect, 4327);
-    if (process.argv.includes("--maintenance")) {
-      const execute = maintenanceTimer(db, bucket, process.argv.includes("--apply"));
-      const tick = () => execute(Date.now());
-      await tick();
-      maintenance = setInterval(tick, 15 * 60000);
-    }
     console.log(`Panel local · ${local}/login · ${claims.sub ? "Empleado" : "Administrador"}`);
     await new Promise(resolve => {
       for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, resolve);
     });
   } finally {
-    clearInterval(maintenance);
     redirect.close();
     server.close();
   }

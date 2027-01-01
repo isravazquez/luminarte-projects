@@ -1,12 +1,12 @@
 # Publicación del Worker de Projects
 
 El push a `refactor/cloudflare` ejecuta sólo CI. `cloudflare-deploy.yml` necesita
-`workflow_dispatch` en esa rama y `initialize_d1=false`. Dejar `confirmation`
+`workflow_dispatch` en esa rama. Dejar `confirmation`
 vacío para verificar sin migrar ni desplegar. `VALIDATION_OPERATION` debe estar
-ausente. No usar el publicador de la PoC ni los flujos de `main`.
+ausente. No publicar desde `main` durante la transición.
 
-El dispatch de publicación exige `checks`, `projects` y ambas variantes de escala correctas
-para el SHA de la rama. El entorno `cloudflare-validation` está restringido
+El dispatch exige una ejecución de CI de push correcta para esa rama y SHA exactos.
+Las pruebas de escala quedan fuera de la integración diaria. El entorno `cloudflare-validation` está restringido
 a esa rama. El build no recibe credenciales. Sólo el último paso accede a ellas.
 La concurrencia se serializa sin cancelar una intervención en curso.
 
@@ -26,8 +26,24 @@ No se vuelven a suministrar los secretos en actualizaciones del Worker.
 
 ## Publicación correctiva del Worker
 
-`0006` ya está aplicada. Conservar las diez entradas del historial y dejar
-`commercial_app_sha` vacío. No ejecutar de nuevo la migración ni el puente inicial.
+`0006` ya está aplicada. Antes de publicar esta versión, con autorización independiente:
+
+1. Confirmar inventario y pausar escrituras. Aplicar únicamente `0007_media_lifecycle.sql`
+   mediante migraciones D1, conservando las diez entradas previas. Esta migración retira
+   versiones históricas, conserva publicación y borrador e inicia la cuarentena de originales
+   desvinculados. Verificar las once entradas, esquema, integridad y referencias.
+2. Revisar las reglas existentes de R2 e incorporar la regla de [provisionales](../validation/r2-lifecycle.json)
+   sin sustituir otras reglas. Solo `pending/`: objetos y multipart incompletos a partir
+   de 48 horas. Nunca expirar `projects/`. La aplicación no puede aplicar esta regla.
+3. Ejecutar el preflight y publicar con confirmación. Verificar un único cron diario
+   a las 09:00 UTC en el Worker existente. La ejecución procesa hasta 36 claves por turno
+   para respetar los límites de Workers Free. El borrado ocurre en un turno posterior
+   al vencimiento (siete días para originales sin referencias, 48 h para cargas abandonadas).
+   El enlace queda reservado e inactivo desde la eliminación del proyecto.
+
+Para futuras migraciones: `npm run db:generate`, revisar el SQL y conservar triggers,
+vistas y referencias en reconstrucciones; añadir el nombre en `validation/upgrade.mjs`
+y comprobar `npm run test:db`. D1 aplica los archivos SQL, no los snapshots de Drizzle.
 
 Acceso exclusivamente con Google, invitación individual y sujeto activo en
 D1. Conservar `BETTER_AUTH_SECRET`. La versión de reversión debe admitir
@@ -41,11 +57,10 @@ de versión, bindings, acceso privado y retirada de los enlaces experimentales.
 Si falla el cambio, comprobar la versión activa antes de revertir el Worker.
 La base sigue en el esquema integrado.
 
-`inspect_uploads=true` y confirmación vacía seleccionan exclusivamente la
-comparación de los fixtures de vídeo sintéticos con D1 y R2, sin publicar.
-En R2 real `complete()` omitió el MIME y `head()` sí lo devolvió. No inferirlo
-de la reserva. Los archivos de prueba ya se retiraron: no ejecutar esa
-inspección contra la base vacía.
+Para la futura integración con `main`, revisar la versión registrada del workflow
+manual en esa rama, completar la integración y verificar su CI de push. Solo entonces
+ajustar la restricción del entorno y la variable de repositorio `PROJECTS_RELEASE_BRANCH`
+a `main`. Mientras esté ausente, la única rama de publicación es `refactor/cloudflare`.
 
 ## Corte a `projects.luminarte.mx` (requiere autorización)
 

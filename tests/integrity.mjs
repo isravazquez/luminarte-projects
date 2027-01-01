@@ -208,7 +208,7 @@ try {
   await assert.rejects(commit(db, actor, stop, cancelled));
   assert.deepEqual((await db.prepare(`SELECT state,count(*) n FROM project_revisions WHERE project_id=?
     GROUP BY state ORDER BY state`).bind(projectId).all()).results,
-    [{ state: "historical", n: 1 }, { state: "published", n: 1 }]);
+    [{ state: "published", n: 1 }]);
   assert.equal((await bucket.head(first.final_key)).version, original.version);
   assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results, []);
   console.log("OK · integridad SHA-256, originales, promoción concurrente, rollback, colisión, copia, publicación e histórico");
