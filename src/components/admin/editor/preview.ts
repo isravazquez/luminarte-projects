@@ -32,9 +32,9 @@ export function preview(get: () => Draft, inspect: (media: Media) => void, notif
     if (!doc || !root || root.dataset.editor) return;
     root.dataset.editor = "true";
     const title = root.querySelector("h1")!;
-    const summary = title.nextElementSibling!;
     const gallery = root.querySelector<HTMLElement>("[data-gallery-root]")!;
-    const details = gallery.previousElementSibling as HTMLElement;
+    const details = root.querySelector<HTMLElement>("[data-details]")!;
+    const coverImage = root.querySelector<HTMLImageElement>("[data-model-cover]")!;
     const description = doc.createElement("div");
     description.className = details.querySelector("p")!.className;
     details.querySelector("p")!.replaceWith(description);
@@ -89,11 +89,11 @@ export function preview(get: () => Draft, inspect: (media: Media) => void, notif
       const plain = plainText(draft.description);
       details.hidden = !plain.trim();
       draw(description, draft.description);
-      summary.textContent = plain.replace(/\s+/g, " ").trim().slice(0, 180)
-        || "Revisa esta propuesta de LuminArte, valida detalles y confirma por WhatsApp si avanzamos o si necesitas ajustes.";
       if (!media) return;
       const model = draft.media.find(m => m.kind === "model" && m.url);
       const poster = cover(draft);
+      if (model && poster?.url) coverImage.src = poster.url;
+      else coverImage.removeAttribute("src");
       flow.dataset.hasModel = model ? "yes" : "no";
       if (!model) viewer.removeAttribute("src");
       if (model?.usdz?.url) viewer.setAttribute("ios-src", model.usdz.url);
@@ -106,7 +106,6 @@ export function preview(get: () => Draft, inspect: (media: Media) => void, notif
       syncBloom();
       const items = draft.media.filter(m => m.kind !== "model" && m.url);
       gallery.hidden = !items.length;
-      gallery.querySelector("span")!.textContent = `${items.length} ${items.length === 1 ? "elemento" : "elementos"}`;
       grid.replaceChildren(...items.map(item => {
         const button = (item.kind === "image" ? image : video).cloneNode(true) as HTMLButtonElement;
         button.setAttribute("aria-label", `Abrir ${item.name}`);

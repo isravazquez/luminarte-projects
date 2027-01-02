@@ -1,0 +1,25 @@
+---
+const paths = {
+  expand: "M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5",
+  collapse: "M9 4v5H4m16 0h-5V4M4 15h5v5m6 0v-5h5",
+  reset: "M3 4v6h6M3.5 10a9 9 0 1 1 1 7",
+  play: "M6 4l13 8-13 8z",
+  pause: "M8 5v14m8-14v14",
+  lamp: "M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zm1 4h4",
+  glow: "M10 4c1 6 2 7 8 8-6 1-7 2-8 8-1-6-2-7-8-8 6-1 7-2 8-8zm9-2v5m-2.5-2.5h5",
+  sun: "M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0zM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5",
+  moon: "M21 13a9 9 0 1 1-10-10 8 8 0 0 0 10 10Z",
+  cube: "M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5m-9 5v10",
+  close: "M6 6l12 12M6 18 18 6",
+  prev: "m15 6-6 6 6 6",
+  next: "m9 6 6 6-6 6",
+  edit: "M4 16 16 4a3 3 0 0 1 4 4L8 20l-5 1zM14 6l4 4",
+  check: "m4 12 5 5L20 6",
+};
+interface Props { name: keyof typeof paths }
+const { name } = Astro.props;
+---
+<svg data-icon={name} width="20" height="20" viewBox="0 0 24 24" fill="none"
+  stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d={paths[name]} />
+</svg>

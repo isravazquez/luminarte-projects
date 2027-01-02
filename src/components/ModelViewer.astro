@@ -1,360 +1,318 @@
 ---
-const {
-  url,
-  iosSrc,
-  name = "N/A",
-  isInteractive = true,
-  height = "360px",
-  cameraControls = true,
-  showHint = true,
-  loadingLabel = "Cargando vista 3D",
-  showBloomToggle = true,
-  initialBloom = "auto",
-  analyticsProjectSlug = "",
-  analyticsProjectName = name,
-  class: className = "",
-} = Astro.props;
+import Icon from "./StudioIcon.astro";
+const { url, iosSrc, name, slug, poster, initialBloom } = Astro.props;
 ---
 
-<div
-  class={`lv-model-shell ${className}`}
-  data-model-shell
-  data-bloom-off={initialBloom === "off" ? "true" : undefined}
-  data-model-project-slug={analyticsProjectSlug}
-  data-model-project-name={analyticsProjectName}
->
-  <div class="lv-model-loading" data-model-loading>
-    <div class="lv-spinner" aria-hidden="true"></div>
-    <p>{loadingLabel}</p>
-    <div class="lv-loading-row" aria-hidden="true">
-      <span>Cargando modelo</span>
-      <span data-model-progress-label>0%</span>
-    </div>
-    <small>Esto puede tardar unos segundos dependiendo de tu conexión.</small>
-  </div>
-
-  <button
-    type="button"
-    class="btn-press btn-tertiary lv-touch-toggle hidden"
-    data-model-touch-toggle
-  >
-    Interactuar
-  </button>
-
-  {
-    showBloomToggle && (
-      <button
-        type="button"
-        class="btn-press btn-tertiary lv-bloom-toggle hidden"
-        data-model-bloom-toggle
-        aria-pressed="false"
-      >
-        Encender
-      </button>
-    )
-  }
-
+<section class="stage" data-model-shell data-bloom-off={initialBloom === "off" ? "true" : undefined}
+  data-model-project-slug={slug} data-model-project-name={name} aria-label="Vista 3D">
   <model-viewer
-    class="lv-model-viewer"
-    style={`height:${height}; width:100%;`}
-    src={url}
-    ios-src={iosSrc}
-    ar
-    ar-modes="scene-viewer quick-look"
-    autoplay
-    ar-placement="wall"
-    alt={name}
-    interpolation-decay="200"
-    exposure="2.2"
-    environment-image="neutral"
-    loading="eager"
-    reveal="auto"
-    interaction-prompt="none"
-    {...cameraControls ? { "camera-controls": "" } : {}}
+    src={url} ios-src={iosSrc} alt={name}
+    ar ar-modes="scene-viewer quick-look" ar-placement="wall"
+    camera-controls touch-action="pan-y" camera-orbit="0deg 90deg 105%"
+    interpolation-decay="120" exposure="2.2" environment-image="neutral"
+    loading="eager" reveal="auto" interaction-prompt="none"
   >
-    <effect-composer data-selective-composer render-mode="quality">
-      <selective-bloom-effect
-        data-selective-bloom
-        strength={initialBloom === "off" ? "0" : "0.9"}
-        radius="0.35"
-        threshold="0.16"
-      ></selective-bloom-effect>
+    <effect-composer render-mode="quality">
+      <selective-bloom-effect strength={initialBloom === "off" ? "0" : "0.9"} radius="0.35" threshold="0.16" />
     </effect-composer>
-
-    <div class="lv-progress" slot="progress-bar" aria-hidden="true">
-      <div class="lv-progress-bar" data-model-progress></div>
-    </div>
-
-    <button
-      class={`${isInteractive ? "" : "hidden "}lv-ar-button`}
-      slot="ar-button"
-      type="button"
-    >
-      Ver en AR
-    </button>
+    <div slot="progress-bar"></div>
+    <button type="button" class="ar" slot="ar-button"><Icon name="cube" /> Ver en mi espacio</button>
   </model-viewer>
-</div>
-
-{
-  showHint && (
-    <p class="lv-hint">
-      Arrastra para girar el modelo y usa zoom para revisar detalles.
-    </p>
-  )
-}
+  <div class="loading" data-model-loading>
+    <img src={poster} data-model-cover alt="" fetchpriority="high" />
+    <div class="status" role="status">
+      <span>Preparando vista 3D</span>
+      <div class="track"><div data-model-progress></div></div>
+    </div>
+  </div>
+  <div class="controls" role="group" aria-label="Controles de la vista 3D">
+    <button type="button" data-environment title="Ambiente claro" aria-label="Ambiente claro">
+      <Icon name="sun" /><Icon name="moon" /><span>Claro</span>
+    </button>
+    <button type="button" data-light aria-pressed="true" title="Luz" hidden><Icon name="lamp" /> Luz</button>
+    <button type="button" data-model-bloom-toggle aria-pressed="false" aria-hidden="true" hidden
+      aria-label="Resplandor" title="Resplandor"><Icon name="glow" /><span>Resplandor</span></button>
+    <button type="button" data-motion aria-label="Pausar movimiento" title="Pausar movimiento">
+      <Icon name="pause" /><Icon name="play" />
+    </button>
+    <button type="button" data-reset title="Restablecer vista" aria-label="Restablecer vista"><Icon name="reset" /></button>
+    <button type="button" data-full title="Pantalla completa" aria-label="Pantalla completa">
+      <Icon name="expand" /><Icon name="collapse" />
+    </button>
+  </div>
+</section>
 
 <script is:inline>
   (() => {
-    const bindModelShells = () => {
-      document.querySelectorAll("[data-model-shell]").forEach((shell) => {
-        if (shell.dataset.bound === "true") return;
-        shell.dataset.bound = "true";
-
-        const viewer = shell.querySelector("model-viewer");
-        const loading = shell.querySelector("[data-model-loading]");
-        const progressBar = shell.querySelector("[data-model-progress]");
-        const progressLabel = shell.querySelector("[data-model-progress-label]");
-        const touchToggleBtn = shell.querySelector("[data-model-touch-toggle]");
-        const bloomToggleBtn = shell.querySelector("[data-model-bloom-toggle]");
-        const selectiveComposer = shell.querySelector("[data-selective-composer]");
-        const selectiveBloom = shell.querySelector("[data-selective-bloom]");
-
-        if (!viewer || !loading || !progressBar || !progressLabel) return;
-
-        // -------------------------------------------------------------------
-        // Touch interaction toggle (only on touch devices with camera-controls)
-        // -------------------------------------------------------------------
-        const isTouchDevice = window.matchMedia("(pointer: coarse)").matches;
-        const shouldShowTouchToggle = isTouchDevice && viewer.hasAttribute("camera-controls") && touchToggleBtn;
-        const projectSlug = shell.getAttribute("data-model-project-slug") || "";
-        const projectName = shell.getAttribute("data-model-project-name") || "";
-        let modelInteractionTracked = false;
-
-        let touchLocked = true;
-
-        const setTouchLock = (locked) => {
-          touchLocked = locked;
-          shell.classList.toggle("is-touch-locked", locked);
-          shell.classList.toggle("is-touch-unlocked", !locked);
-          if (touchToggleBtn) {
-            touchToggleBtn.textContent = locked ? "Interactuar" : "Bloquear";
-            touchToggleBtn.classList.toggle("lv-toggle-active", !locked);
-          }
-        };
-
-        if (shouldShowTouchToggle) {
-          setTouchLock(true);
-          touchToggleBtn.classList.remove("hidden");
-
-          touchToggleBtn.addEventListener("click", () => {
-            setTouchLock(!touchLocked);
-            if (!touchLocked) {
-              shell.classList.add("is-interacting");
-            }
-          });
-        }
-
-        // -------------------------------------------------------------------
-        // Bloom toggle (starts ON by default)
-        // -------------------------------------------------------------------
-        const baseBloomStrength = 0.9;
-        let bloomEnabled = shell.dataset.bloomOff !== "true";
-
-        const setBloomToggleState = (enabled) => {
-          bloomEnabled = enabled;
-          if (!bloomToggleBtn) return;
-          bloomToggleBtn.textContent = enabled ? "Apagar" : "Encender";
-          bloomToggleBtn.setAttribute("aria-pressed", enabled ? "true" : "false");
-          bloomToggleBtn.classList.toggle("lv-toggle-active", enabled);
-        };
-
-        const setBloomToggleVisibility = (visible) => {
-          if (!bloomToggleBtn) return;
-          bloomToggleBtn.classList.toggle("hidden", !visible);
-          bloomToggleBtn.setAttribute("aria-hidden", visible ? "false" : "true");
-        };
-
-        setBloomToggleState(bloomEnabled);
-        setBloomToggleVisibility(false);
-
-        const applySelectiveBloom = () => {
-          if (!selectiveComposer || !selectiveBloom || !selectiveComposer.selection) {
-            return;
-          }
-
-          const emissiveMeshSet = new Set();
-          const hasEmissiveChannel = (material) => {
-            if (!material) return false;
-            const emissive = material.emissive;
-            const emissiveIntensity =
-              typeof material.emissiveIntensity === "number" ? material.emissiveIntensity : 1;
-            const hasEmissiveColor = Boolean(
-              emissive && (emissive.r > 0 || emissive.g > 0 || emissive.b > 0),
-            );
-            const hasEmissiveMap = Boolean(material.emissiveMap);
-            return emissiveIntensity > 0 && (hasEmissiveColor || hasEmissiveMap);
-          };
-
-          const hasEmissiveMaterial = (obj) => {
-            if (!obj || !obj.material) return false;
-            if (Array.isArray(obj.material)) {
-              const materials = obj.material.filter(Boolean);
-              if (materials.length === 0) return false;
-              if (materials.length === 1) return hasEmissiveChannel(materials[0]);
-              return materials.some((material) => hasEmissiveChannel(material));
-            }
-            return hasEmissiveChannel(obj.material);
-          };
-
-          const collectEmissiveMeshes = (root) => {
-            if (!root) return;
-            const visit = (node) => {
-              if (!node?.isMesh) return;
-              if (!hasEmissiveMaterial(node)) return;
-              emissiveMeshSet.add(node);
-            };
-
-            if (typeof root.traverse === "function") {
-              root.traverse(visit);
-              return;
-            }
-
-            visit(root);
-          };
-
-          selectiveComposer.selection.forEach((obj) => {
-            collectEmissiveMeshes(obj);
-          });
-
-          const selection = Array.from(emissiveMeshSet);
-
-          selectiveBloom.selection = selection;
-          const hasSelectableBloomMeshes = selection.length > 0;
-          setBloomToggleVisibility(hasSelectableBloomMeshes);
-          selectiveBloom.strength =
-            bloomEnabled && hasSelectableBloomMeshes ? baseBloomStrength : 0;
-        };
-
-        bloomToggleBtn?.addEventListener("click", () => {
-          setBloomToggleState(!bloomEnabled);
-          applySelectiveBloom();
-        });
-
-        if (selectiveComposer && selectiveBloom) {
-          selectiveComposer.addEventListener("updated-selection", applySelectiveBloom);
-          viewer.addEventListener(
-            "load",
-            () => {
-              requestAnimationFrame(applySelectiveBloom);
-            },
-            { once: true },
-          );
-        }
-
-        // -------------------------------------------------------------------
-        // Loading progress
-        // -------------------------------------------------------------------
-        const markLoaded = () => {
-          shell.classList.add("is-loaded");
-          loading.setAttribute("aria-hidden", "true");
-          progressBar.style.width = "100%";
-          progressLabel.textContent = "100%";
-        };
-
-        viewer.addEventListener("progress", (event) => {
-          const detail = event.detail || {};
-          const totalProgress =
-            typeof detail.totalProgress === "number" ? detail.totalProgress : 0;
-          const pct = Math.round(totalProgress * 100);
-          progressBar.style.width = `${pct}%`;
-          progressLabel.textContent = `${pct}%`;
-        });
-
-        viewer.addEventListener("load", markLoaded, { once: true });
-        viewer.addEventListener("error", () => {
-          loading.innerHTML =
-            "<p>No pudimos cargar el modelo 3D.</p><small>Intenta recargar la página o contáctanos por WhatsApp.</small>";
-          shell.classList.remove("is-loaded");
-        });
-
-        viewer.addEventListener("camera-change", (event) => {
-          if (event.detail?.source !== "user-interaction") return;
-          shell.classList.add("is-interacting");
-
-          if (modelInteractionTracked) return;
-          modelInteractionTracked = true;
-
-          if (typeof window.lvTrackEvent === "function") {
-            window.lvTrackEvent("proposal_model_interaction", {
-              project_slug: projectSlug,
-              project_name: projectName,
-            });
-          }
-        });
-
-        // -------------------------------------------------------------------
-        // Showcase rotation (vitrina): oscillate ±90° through the front
-        // Waypoints: 0° → +90° → -90° → +90° → -90° … (always passes 0°)
-        // -------------------------------------------------------------------
-        // First move is short (0→+30), then alternates ±60 passing through front
-        const SHOWCASE_WAYPOINTS = ["30deg 75deg 105%", "-30deg 75deg 105%"];
-        const SHOWCASE_DWELL_MS = 1200;
-        const SHOWCASE_TRAVEL_MS = 13000;
-        const SHOWCASE_IDLE_RESUME_MS = 4500;
-
-        let showcaseIndex = 0;
-        let showcaseTimer = null;
-        let showcasePaused = false;
-        let idleResumeTimer = null;
-
-        const advanceShowcase = () => {
-          if (showcasePaused) return;
-          viewer.cameraOrbit = SHOWCASE_WAYPOINTS[showcaseIndex];
-          showcaseIndex = (showcaseIndex + 1) % SHOWCASE_WAYPOINTS.length;
-          showcaseTimer = setTimeout(advanceShowcase, SHOWCASE_TRAVEL_MS + SHOWCASE_DWELL_MS);
-        };
-
-        const startShowcase = () => {
-          showcasePaused = false;
-          // Start from current position toward first waypoint
-          advanceShowcase();
-        };
-
-        const pauseShowcase = () => {
-          showcasePaused = true;
-          if (showcaseTimer) {
-            clearTimeout(showcaseTimer);
-            showcaseTimer = null;
-          }
-        };
-
-        const scheduleResume = () => {
-          if (idleResumeTimer) clearTimeout(idleResumeTimer);
-          idleResumeTimer = setTimeout(() => {
-            startShowcase();
-          }, SHOWCASE_IDLE_RESUME_MS);
-        };
-
-        // Pause showcase on user interaction, resume after idle
-        viewer.addEventListener("camera-change", (e) => {
-          const source = e.detail?.source;
-          if (source === "user-interaction") {
-            pauseShowcase();
-            scheduleResume();
-          }
-        });
-
-        // Start showcase after model loads
-        viewer.addEventListener("load", () => {
-          setTimeout(startShowcase, 600);
-        }, { once: true });
-      });
+    const shell = document.querySelector("[data-model-shell]");
+    const find = selector => shell.querySelector(selector);
+    const viewer = find("model-viewer");
+    const light = find("[data-light]");
+    const glow = find("[data-model-bloom-toggle]");
+    const effect = find("selective-bloom-effect");
+    const composer = find("effect-composer");
+    const environment = find("[data-environment]");
+    const motion = find("[data-motion]");
+    const full = find("[data-full]");
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    const label = (button, text) => {
+      button.title = text;
+      button.setAttribute("aria-label", text);
     };
+    let emitters = [];
+    let lit = true;
+    let bloom = shell.dataset.bloomOff !== "true";
+    let tracked = false;
 
-    if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", bindModelShells, { once: true });
-    } else {
-      bindModelShells();
+    // Keep the mesh selection independent of intensity while the lights are off.
+    function selectBloom() {
+      if (!composer.selection || !lit) return;
+      const meshes = new Set();
+      composer.selection.forEach(root => root.traverse?.(node => {
+        if (!node.isMesh) return;
+        const materials = [node.material].flat();
+        if (materials.some(m => m?.emissiveIntensity > 0 &&
+          (m.emissiveMap || m.emissive?.r || m.emissive?.g || m.emissive?.b))) meshes.add(node);
+      }));
+      effect.selection = [...meshes];
+      glow.hidden = !meshes.size;
+      glow.setAttribute("aria-hidden", String(glow.hidden));
+      updateGlow();
     }
+    function updateGlow() {
+      glow.setAttribute("aria-pressed", String(bloom && lit));
+      effect.strength = bloom && lit && !glow.hidden ? 0.9 : 0;
+    }
+    composer.addEventListener("updated-selection", selectBloom);
+    glow.addEventListener("click", () => {
+      bloom = !bloom;
+      updateGlow();
+    });
+    light.addEventListener("click", () => {
+      lit = !lit;
+      for (const [material, strength] of emitters) material.setEmissiveStrength(lit ? strength : 0);
+      light.setAttribute("aria-pressed", String(lit));
+      glow.disabled = !lit;
+      updateGlow();
+    });
+    environment.addEventListener("click", () => {
+      const bright = shell.classList.toggle("bright");
+      const next = bright ? "Oscuro" : "Claro";
+      environment.querySelector("span").textContent = next;
+      label(environment, `Ambiente ${next.toLowerCase()}`);
+    });
+
+    // Oscillate around the front of a wall sign, never showing its back.
+    let frame = 0;
+    let start = 0;
+    let origin = 0;
+    let visible = true;
+    new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      if (!visible) cancelAnimationFrame(frame);
+      else if (viewer.loaded && !shell.classList.contains("paused")) setMotion(true);
+    }).observe(shell);
+    function rotate(now) {
+      if (!start) start = now;
+      const t = (now - start) / 1000;
+      const angle = origin * Math.max(0, 1 - t / 3) + 27 * Math.sin(t * .28);
+      viewer.cameraOrbit = `${angle}deg 85deg 105%`;
+      frame = requestAnimationFrame(rotate);
+    }
+    function setMotion(on) {
+      cancelAnimationFrame(frame);
+      shell.classList.toggle("paused", !on);
+      label(motion, on ? "Pausar movimiento" : "Reanudar movimiento");
+      if (on) {
+        origin = viewer.getCameraOrbit().theta * 180 / Math.PI;
+        start = 0;
+        if (visible) frame = requestAnimationFrame(rotate);
+        if (viewer.availableAnimations.length) viewer.play();
+      } else viewer.pause();
+    }
+    motion.addEventListener("click", () => setMotion(shell.classList.contains("paused")));
+    viewer.addEventListener("pointerdown", () => {
+      if (viewer.loaded && !shell.classList.contains("paused")) setMotion(false);
+    });
+    reduced.addEventListener("change", () => { if (reduced.matches && viewer.loaded) setMotion(false); });
+    viewer.addEventListener("camera-change", event => {
+      if (event.detail?.source !== "user-interaction") return;
+      if (!shell.classList.contains("paused")) setMotion(false);
+      if (tracked) return;
+      tracked = true;
+      window.lvTrackEvent?.("proposal_model_interaction", {
+        project_slug: shell.dataset.modelProjectSlug, project_name: shell.dataset.modelProjectName,
+      });
+    });
+    find("[data-reset]").addEventListener("click", () => {
+      setMotion(false);
+      viewer.cameraTarget = "auto auto auto";
+      viewer.cameraOrbit = "0deg 90deg 105%";
+      viewer.fieldOfView = "auto";
+      viewer.jumpCameraToGoal();
+    });
+
+    // Expanded in-page mode also works in WebViews without the Fullscreen API.
+    function expand(active) {
+      shell.classList.toggle("expanded", active);
+      label(full, active ? "Salir de pantalla completa" : "Pantalla completa");
+      for (const node of document.querySelectorAll("header, footer, h1, .studio-actions, .proposal-flow > :not([data-model-shell])")) {
+        node.inert = active;
+      }
+      full.focus({ preventScroll: true });
+    }
+    full.addEventListener("click", async () => {
+      if (document.fullscreenElement === shell) return document.exitFullscreen();
+      if (shell.classList.contains("expanded")) return expand(false);
+      expand(true);
+      if (document.fullscreenEnabled) {
+        try { await shell.requestFullscreen(); } catch { /* Keep in-page mode. */ }
+      }
+    });
+    document.addEventListener("fullscreenchange", () => {
+      if (!document.fullscreenElement && shell.classList.contains("expanded")) expand(false);
+    });
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && shell.classList.contains("expanded") && !document.fullscreenElement) expand(false);
+    });
+
+    const progress = find("[data-model-progress]");
+    const status = find(".status span");
+    viewer.addEventListener("progress", event => {
+      progress.style.width = `${Math.round(event.detail.totalProgress * 100)}%`;
+    });
+    viewer.addEventListener("error", () => {
+      cancelAnimationFrame(frame);
+      shell.classList.remove("is-loaded");
+      shell.classList.add("failed");
+      status.textContent = "No se pudo cargar la vista 3D. Recarga la página para reintentar.";
+      if (document.fullscreenElement === shell) document.exitFullscreen();
+      if (shell.classList.contains("expanded")) expand(false);
+    });
+    new MutationObserver(() => {
+      cancelAnimationFrame(frame);
+      lit = true;
+      glow.disabled = false;
+      glow.hidden = true;
+      glow.setAttribute("aria-hidden", "true");
+      shell.classList.remove("is-loaded", "failed");
+      status.textContent = "Preparando vista 3D";
+      progress.style.width = "0";
+    }).observe(viewer, { attributes: true, attributeFilter: ["src"] });
+    function ready() {
+      const { x, y } = viewer.getDimensions();
+      shell.dataset.shape = x > 2 * y ? "wide" : y > x ? "tall" : "regular";
+      shell.classList.add("is-loaded");
+      // Only edit the runtime intensity, retaining each original factor, texture and strength.
+      emitters = viewer.model.materials.filter(m => m.isLoaded && m.emissiveStrength > 0 &&
+        m.emissiveFactor.some(value => value > 0)).map(m => [m, m.emissiveStrength]);
+      lit = true;
+      light.hidden = !emitters.length;
+      light.setAttribute("aria-pressed", "true");
+      glow.disabled = false;
+      requestAnimationFrame(selectBloom);
+      setMotion(!reduced.matches);
+    }
+    viewer.addEventListener("load", ready);
+    if (viewer.loaded) ready();
   })();
 </script>
+
+<style>
+  .stage {
+    --height: clamp(21rem, 62svh, 45rem);
+    --tools: max(4rem, 3.4rem + env(safe-area-inset-bottom));
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    width: 100%;
+    height: var(--height);
+    border-radius: 1.15rem;
+    background: radial-gradient(ellipse at 50% 44%, #252936, #14161e 65%, #10121a);
+  }
+  .stage[data-shape="wide"] { --height: clamp(17rem, min(56svh, 54vw), 41rem); }
+  .stage[data-shape="tall"] { --height: clamp(23rem, 68svh, 49rem); }
+  .stage.bright { background: radial-gradient(ellipse, #fff, #dae0ea); }
+  .stage.expanded { position: fixed; inset: 0; z-index: 100; border-radius: 0; --height: 100dvh; }
+  :global(html:has(.stage.expanded)) { overflow: hidden; }
+  model-viewer {
+    display: block;
+    width: 100%;
+    height: calc(100% - var(--tools));
+    touch-action: pan-y;
+    --poster-color: transparent;
+  }
+  .controls, .ar {
+    display: flex;
+    align-items: center;
+    position: absolute;
+    gap: .12rem;
+    background: #090a10de;
+    backdrop-filter: blur(12px);
+    border-radius: 2rem;
+    color: white;
+    font-size: .81rem;
+    font-weight: 500;
+  }
+  .controls {
+    bottom: max(1rem, env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    padding: .2rem;
+  }
+  .ar { top: max(1rem, env(safe-area-inset-top)); right: 1rem; padding: 0 1rem; }
+  button {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: .45rem;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 2rem;
+    transition: background .18s;
+    white-space: nowrap;
+  }
+  button:has(span), [data-light] { padding-inline: .85rem; }
+  button[aria-pressed=true] { background: #303652; color: #e0e7ff; }
+  button:disabled { opacity: .45; cursor: default; }
+  @media (hover: hover) { button:enabled:hover { background: #414562; } }
+  .stage:not(.bright) :global([data-icon="moon"]), .bright :global([data-icon="sun"]),
+  .stage:not(.paused) :global([data-icon="play"]), .paused :global([data-icon="pause"]),
+  .stage:not(.expanded) :global([data-icon="collapse"]), .expanded :global([data-icon="expand"]),
+  .stage:not(.is-loaded) .controls, .failed .track, .loading img:not([src]) { display: none; }
+  .loading {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    align-items: end;
+    justify-items: center;
+    background: #141620;
+    transition: opacity .32s, visibility .32s;
+  }
+  .loading img { position: absolute; width: 100%; height: 100%; object-fit: contain; }
+  .is-loaded .loading { opacity: 0; visibility: hidden; pointer-events: none; }
+  .status {
+    position: relative;
+    text-align: center;
+    font-size: .82rem;
+    font-weight: 500;
+    margin: 1.25rem;
+    padding: .9rem 1.25rem;
+    border-radius: .9rem;
+    background: #090b12e6;
+  }
+  .track { width: 12rem; height: 3px; background: #ffffff38; margin-top: .65rem; }
+  [data-model-progress] { width: 0; height: 100%; background: linear-gradient(90deg, #ed3337, white); transition: width .18s; }
+  @media (max-width: 42rem) {
+    .stage { --height: clamp(19rem, 50svh, 32rem); border-radius: .9rem; }
+    .controls { bottom: max(.65rem, env(safe-area-inset-bottom)); gap: 0; }
+    .controls span { display: none; }
+    button:has(span) { padding: 0; }
+    [data-light] { padding-inline: .55rem; }
+    .ar { top: max(.65rem, env(safe-area-inset-top)); right: .65rem; }
+  }
+  @media (max-width: 22rem) {
+    .controls { padding: 0; }
+    [data-light] { padding-inline: .2rem; gap: .15rem; }
+  }
+</style>

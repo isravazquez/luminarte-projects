@@ -1,99 +1,103 @@
 ---
-export type GalleryItem = {
-  type: "image" | "video";
-  url: string;
-};
-
+import Icon from "./StudioIcon.astro";
 interface Props {
-  items: GalleryItem[];
+  items: { type: "image" | "video"; url: string }[];
   title: string;
   videoPoster?: string;
-  projectSlug?: string;
-  projectName?: string;
+  primary: boolean;
 }
-
-const {
-  items,
-  title,
-  videoPoster = "",
-  projectSlug = "",
-  projectName = title,
-} = Astro.props;
+const { items, title, videoPoster, primary } = Astro.props;
 ---
 
-{
-  items.length > 0 && (
-    <section
-      class="mt-6"
-      data-gallery-root
-      data-gallery-project-slug={projectSlug}
-      data-gallery-project-name={projectName}
-    >
-      <div class="flex items-center justify-between gap-3">
-        <h2 class="text-lg font-semibold md:text-xl">Apoyos visuales</h2>
-        <span class="text-xs text-white/60">
-          {items.length} {items.length === 1 ? "elemento" : "elementos"}
-        </span>
-      </div>
+{items.length > 0 && (
+  <section class="gallery" data-gallery-root aria-label="Imágenes y videos">
+    {items.map((item, index) => (
+      <button
+        type="button" data-gallery-open
+        data-gallery-src={item.url} data-gallery-type={item.type}
+        data-gallery-poster={item.type === "video" && videoPoster ? videoPoster : undefined}
+        data-gallery-alt={`${item.type === "video" ? "Video" : "Imagen"} ${index + 1} de ${title}`}
+        aria-label={`${item.type === "video" ? "Reproducir video" : "Ampliar imagen"} ${index + 1} de ${items.length}`}
+      >
+        {item.type === "video" ? (
+          <>
+            <video src={item.url} poster={videoPoster || undefined} muted playsinline
+              preload={videoPoster ? "none" : "metadata"} />
+            <span class="play"><Icon name="play" /> Video</span>
+          </>
+        ) : (
+          <>
+            <img src={item.url} alt={`Imagen ${index + 1} de ${title}`} decoding="async"
+              loading={primary && index === 0 ? "eager" : "lazy"} />
+            <span class="enlarge"><Icon name="expand" /></span>
+          </>
+        )}
+      </button>
+    ))}
+  </section>
+)}
 
-      <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {items.map((item, index: number) => (
-          <button
-            type="button"
-            data-gallery-open
-            data-gallery-index={index}
-            data-gallery-src={item.url}
-            data-gallery-type={item.type}
-            data-gallery-poster={item.type === "video" && videoPoster ? videoPoster : undefined}
-            data-gallery-alt={`${item.type === "video" ? "Video" : "Referencia visual"} ${index + 1} de ${title}`}
-            class="group block overflow-hidden rounded-2xl border border-white/10 bg-black/20 text-left cursor-pointer"
-            aria-label={`Abrir ${item.type === "video" ? "video" : "imagen"} ${index + 1} en pantalla completa`}
-          >
-            <div class="relative aspect-[16/10] overflow-hidden">
-              {
-                item.type === "video" ? (
-                  <video
-                    src={item.url}
-                    poster={videoPoster || undefined}
-                    muted
-                    playsinline
-                    preload="metadata"
-                    class="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
-                  />
-                ) : (
-                  <img
-                    src={item.url}
-                    alt={`Referencia visual ${index + 1} de ${title}`}
-                    loading="lazy"
-                    decoding="async"
-                    class="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]"
-                  />
-                )
-              }
-              {
-                item.type === "video" && (
-                  <>
-                    <span class="absolute left-2 top-2 rounded-lg bg-black/60 px-2 py-1 text-xs font-semibold text-white">
-                      Video
-                    </span>
-                    <span
-                      aria-hidden="true"
-                      class="pointer-events-none absolute inset-0 grid place-items-center"
-                    >
-                      <span class="inline-flex h-14 w-14 items-center justify-center rounded-full bg-black/28 text-white/95 shadow-lg backdrop-blur-sm">
-                        <span class="ml-1 text-3xl leading-none">&#9654;</span>
-                      </span>
-                    </span>
-                  </>
-                )
-              }
-              <span class="absolute bottom-2 left-2 rounded-lg bg-black/55 px-2 py-1 text-xs font-medium text-white">
-                {item.type === "video" ? "Reproducir" : "Ampliar"}
-              </span>
-            </div>
-          </button>
-        ))}
-      </div>
-    </section>
-  )
-}
+<script is:inline>
+  (() => {
+    const gallery = document.querySelector("[data-gallery-root]");
+    if (!gallery) return;
+    function size(media) {
+      const ratio = (media.naturalWidth || media.videoWidth) / (media.naturalHeight || media.videoHeight);
+      if (!ratio) return;
+      const card = media.closest("button");
+      card.style.setProperty("--ratio", ratio);
+      card.style.setProperty("--weight", Math.max(.72, Math.min(ratio, 2.5)));
+    }
+    gallery.querySelectorAll("img,video").forEach(size);
+    gallery.addEventListener("load", event => size(event.target), true);
+    gallery.addEventListener("loadedmetadata", event => size(event.target), true);
+    // Use a real frame when available, retaining the cover on data-saving browsers.
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.preload = "metadata";
+        observer.unobserve(entry.target);
+      }
+    }, { rootMargin: "240px" });
+    gallery.querySelectorAll("video[poster]").forEach(video => observer.observe(video));
+    gallery.addEventListener("loadeddata", event => {
+      if (event.target.matches("video")) event.target.removeAttribute("poster");
+    }, true);
+  })();
+</script>
+
+<style>
+  .gallery { display: flex; flex-wrap: wrap; gap: clamp(.85rem, 1.6vw, 1.5rem); }
+  button {
+    --weight: 1.45;
+    position: relative;
+    flex: var(--weight) 1 min(100%, calc(21rem * var(--weight)));
+    min-width: min(18rem, 100%);
+    aspect-ratio: var(--ratio, 16/10);
+    max-height: 74svh;
+    min-height: min(12rem, 50vw);
+    align-self: stretch;
+    border-radius: 1rem;
+    background: #12141b;
+    overflow: hidden;
+  }
+  button:only-child { max-height: 78svh; }
+  img, video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  span {
+    position: absolute;
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    font-size: .9rem;
+    font-weight: 600;
+    border-radius: 3rem;
+    background: #070913c9;
+    transition: background .18s;
+  }
+  .enlarge { bottom: .8rem; right: .8rem; padding: .65rem; }
+  .play { left: 50%; top: 50%; transform: translate(-50%, -50%); padding: .85rem 1.2rem; }
+  button:is(:hover,:focus-visible) span { background: #30375c; }
+  @media(max-width: 42rem) {
+    button { flex-basis: 100%; border-radius: .8rem; }
+  }
+</style>

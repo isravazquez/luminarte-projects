@@ -1,256 +1,117 @@
 ---
-/**
- * GalleryModal — Fullscreen modal overlay for the gallery.
- *
- * IMPORTANT: This component must be placed OUTSIDE any ancestor that uses
- * `backdrop-filter` or `transform`, because those CSS properties create a
- * new containing block that breaks `position: fixed`.
- *
- * The thumbnail grid lives in `GalleryGrid.astro` and should be placed
- * inside the card layout.  Both components communicate via `data-gallery-*`
- * attributes found in the DOM.
- *
- * Requires: a sibling or ancestor-level `<GalleryGrid>` with `[data-gallery-root]`.
- */
-
-interface Props {
-  /** Total number of gallery items — used to decide whether to render at all. */
-  itemCount: number;
-}
-
-const { itemCount } = Astro.props;
+import Icon from "./StudioIcon.astro";
 ---
+<dialog data-gallery-modal aria-label="Imágenes y videos">
+  <div class="toolbar">
+    <span data-gallery-counter aria-live="polite"></span>
+    <button type="button" data-gallery-close aria-label="Cerrar galería"><Icon name="close" /></button>
+  </div>
+  <div class="media">
+    <img data-gallery-image alt="" />
+    <video data-gallery-video controls playsinline hidden></video>
+  </div>
+  <div class="navigation">
+    <button type="button" data-gallery-prev aria-label="Anterior"><Icon name="prev" /></button>
+    <button type="button" data-gallery-next aria-label="Siguiente"><Icon name="next" /></button>
+  </div>
+</dialog>
 
-{
-  itemCount > 0 && (
-    <>
-      <!-- Modal overlay -->
-      <div
-        class="fixed inset-0 z-[120] hidden bg-white/[0.03] backdrop-blur-lg"
-        data-gallery-modal
-        role="dialog"
-        aria-modal="true"
-        aria-label="Galería de imágenes"
-        aria-hidden="true"
-      >
-        <div class="absolute inset-0" data-gallery-close></div>
+<script is:inline>
+  (() => {
+    const root = document.querySelector("[data-proposal-root]");
+    const dialog = document.querySelector("[data-gallery-modal]");
+    const image = dialog.querySelector("img");
+    const video = dialog.querySelector("video");
+    const counter = dialog.querySelector("[data-gallery-counter]");
+    const items = [...root.querySelectorAll("[data-gallery-open]")];
+    const multiple = items.length > 1;
+    dialog.querySelector(".navigation").hidden = !multiple;
+    let index = 0;
+    let touch = null;
 
-        <div class="relative z-10 flex h-full w-full flex-col">
-          <div class="flex items-center justify-between gap-3 px-4 py-4 md:px-6">
-            <p class="rounded-full border border-white/15 bg-black/30 px-3 py-1 text-sm text-white/85" data-gallery-counter>
-            </p>
-            <button
-              type="button"
-              class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#ED3337] text-white shadow-lg transition hover:brightness-110 md:h-11 md:w-11"
-              data-gallery-close
-              aria-label="Cerrar galería"
-              title="Cerrar"
-            >
-              <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            </button>
-          </div>
+    function unload() {
+      image.removeAttribute("src");
+      if (!video.hasAttribute("src")) return;
+      video.pause();
+      video.removeAttribute("src");
+      video.removeAttribute("poster");
+      video.load();
+    }
+    function show(position, play = false) {
+      unload();
+      index = (position + items.length) % items.length;
+      const item = items[index].dataset;
+      const movie = item.galleryType === "video";
+      image.hidden = movie;
+      video.hidden = !movie;
+      counter.textContent = `${movie ? "Video" : "Imagen"} · ${index + 1} de ${items.length}`;
+      if (movie) {
+        video.setAttribute("aria-label", item.galleryAlt);
+        if (item.galleryPoster) video.poster = item.galleryPoster;
+        video.src = item.gallerySrc;
+        if (play) video.play().catch(() => { /* Navegadores con reproducción manual: controles nativos. */ });
+      } else {
+        image.alt = item.galleryAlt;
+        image.src = item.gallerySrc;
+      }
+    }
+    items.forEach((button, i) => button.addEventListener("click", () => {
+      dialog.showModal();
+      show(i, true);
+      window.lvTrackEvent?.("proposal_media_click", {
+        project_slug: root.dataset.projectSlug, project_name: root.dataset.projectName,
+        media_type: button.dataset.galleryType, media_index: i + 1,
+      });
+    }));
+    dialog.querySelector("[data-gallery-close]").onclick = () => dialog.close();
+    dialog.addEventListener("close", unload);
+    dialog.querySelector("[data-gallery-prev]").onclick = () => show(index - 1);
+    dialog.querySelector("[data-gallery-next]").onclick = () => show(index + 1);
+    dialog.addEventListener("keydown", event => {
+      if (!multiple || event.target === video || event.defaultPrevented) return;
+      if (event.key === "ArrowLeft") show(index - 1);
+      if (event.key === "ArrowRight") show(index + 1);
+    });
+    dialog.addEventListener("touchstart", event => {
+      const point = event.touches[0];
+      const controls = event.target === video && point.clientY > video.getBoundingClientRect().bottom - 65;
+      touch = multiple && !controls && event.touches.length === 1 ? point : null;
+    }, { passive: true });
+    dialog.addEventListener("touchcancel", () => { touch = null; });
+    dialog.addEventListener("touchend", event => {
+      if (!touch || window.visualViewport?.scale > 1) return;
+      const point = event.changedTouches[0];
+      const dx = point.clientX - touch.clientX;
+      const dy = point.clientY - touch.clientY;
+      touch = null;
+      if (Math.abs(dx) > Math.max(55, 1.5 * Math.abs(dy))) show(index + (dx < 0 ? 1 : -1));
+    }, { passive: true });
+  })();
+</script>
 
-          <div class="relative flex min-h-0 flex-1 items-center justify-center px-3 pb-4 md:px-6 md:pb-6">
-            <button
-              type="button"
-              class="absolute left-2 top-1/2 z-20 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/40 text-white shadow-lg backdrop-blur-sm transition hover:bg-white/20 md:left-5 md:h-12 md:w-12"
-              data-gallery-prev
-              aria-label="Imagen anterior"
-            >
-              <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-            </button>
-
-            <div class="flex h-full w-full items-center justify-center rounded-2xl bg-black/15 p-2 md:p-3">
-              <img
-                src=""
-                alt=""
-                class="max-h-full max-w-full rounded-xl object-contain"
-                data-gallery-image
-              />
-              <video
-                class="hidden max-h-full max-w-full rounded-xl object-contain bg-black/20"
-                data-gallery-video
-                controls
-                playsinline
-                preload="metadata"
-              ></video>
-            </div>
-
-            <button
-              type="button"
-              class="absolute right-2 top-1/2 z-20 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/40 text-white shadow-lg backdrop-blur-sm transition hover:bg-white/20 md:right-5 md:h-12 md:w-12"
-              data-gallery-next
-              aria-label="Siguiente imagen"
-            >
-              <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <script is:inline>
-        (() => {
-          const root = document.querySelector("[data-gallery-root]");
-          if (!root) return;
-
-          const modal = document.querySelector("[data-gallery-modal]");
-          const image = modal?.querySelector("[data-gallery-image]");
-          const counter = modal?.querySelector("[data-gallery-counter]");
-          const openButtons = Array.from(root.querySelectorAll("[data-gallery-open]"));
-          const closeButtons = Array.from(document.querySelectorAll("[data-gallery-close]"));
-          const prevBtn = modal?.querySelector("[data-gallery-prev]");
-          const nextBtn = modal?.querySelector("[data-gallery-next]");
-          const video = modal?.querySelector("[data-gallery-video]");
-
-          if (!modal || !image || !video || !counter || !openButtons.length || !prevBtn || !nextBtn) return;
-
-          const items = openButtons.map((btn) => ({
-            src: btn.getAttribute("data-gallery-src") || "",
-            type: btn.getAttribute("data-gallery-type") || "image",
-            poster: btn.getAttribute("data-gallery-poster") || "",
-            alt: btn.getAttribute("data-gallery-alt") || "Referencia visual",
-          }));
-          const projectSlug = root.getAttribute("data-gallery-project-slug") || "";
-          const projectName = root.getAttribute("data-gallery-project-name") || "";
-
-          let currentIndex = 0;
-          let previouslyFocusedElement = null;
-
-          // -------------------------------------------------------------------
-          // Focus trap: cycle Tab/Shift+Tab among focusable elements inside modal
-          // -------------------------------------------------------------------
-          const getFocusableElements = () =>
-            Array.from(
-              modal.querySelectorAll(
-                'button:not([disabled]):not([aria-hidden="true"]):not(.hidden), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-              ),
-            ).filter((el) => !el.closest(".hidden") && el.offsetParent !== null);
-
-          const trapFocus = (event) => {
-            if (event.key !== "Tab") return;
-            const focusable = getFocusableElements();
-            if (focusable.length === 0) return;
-
-            const first = focusable[0];
-            const last = focusable[focusable.length - 1];
-
-            if (event.shiftKey) {
-              if (document.activeElement === first) {
-                event.preventDefault();
-                last.focus();
-              }
-            } else {
-              if (document.activeElement === last) {
-                event.preventDefault();
-                first.focus();
-              }
-            }
-          };
-
-          const render = () => {
-            const item = items[currentIndex];
-            if (!item) return;
-            const isVideo = item.type === "video";
-            image.classList.toggle("hidden", isVideo);
-            video.classList.toggle("hidden", !isVideo);
-
-            if (isVideo) {
-              image.setAttribute("src", "");
-              video.setAttribute("src", item.src);
-              if (item.poster) video.setAttribute("poster", item.poster);
-              else video.removeAttribute("poster");
-              video.setAttribute("aria-label", item.alt);
-              video.load();
-            } else {
-              video.pause();
-              video.removeAttribute("src");
-              video.removeAttribute("poster");
-              video.load();
-              image.setAttribute("src", item.src);
-              image.setAttribute("alt", item.alt);
-            }
-            counter.textContent = `${currentIndex + 1} de ${items.length}`;
-          };
-
-          const syncNavigation = () => {
-            const showNav = items.length > 1;
-            [prevBtn, nextBtn].forEach((btn) => {
-              if (!btn) return;
-              btn.classList.toggle("hidden", !showNav);
-              btn.classList.toggle("flex", showNav);
-              btn.setAttribute("aria-hidden", showNav ? "false" : "true");
-              btn.toggleAttribute("disabled", !showNav);
-            });
-          };
-
-          const open = (index) => {
-            previouslyFocusedElement = document.activeElement;
-            currentIndex = Number.isFinite(index) ? index : 0;
-            if (currentIndex < 0) currentIndex = 0;
-            if (currentIndex >= items.length) currentIndex = items.length - 1;
-            render();
-            syncNavigation();
-            modal.classList.remove("hidden");
-            modal.classList.add("flex");
-            modal.setAttribute("aria-hidden", "false");
-            document.body.classList.add("overflow-hidden");
-
-            // Move focus to the close button inside the modal
-            const closeBtn = modal.querySelector("[data-gallery-close][aria-label]");
-            if (closeBtn) closeBtn.focus();
-          };
-
-          const close = () => {
-            video.pause();
-            modal.classList.add("hidden");
-            modal.classList.remove("flex");
-            modal.setAttribute("aria-hidden", "true");
-            document.body.classList.remove("overflow-hidden");
-
-            // Restore focus to the element that opened the modal
-            if (previouslyFocusedElement && typeof previouslyFocusedElement.focus === "function") {
-              previouslyFocusedElement.focus();
-            }
-            previouslyFocusedElement = null;
-          };
-
-          const move = (delta) => {
-            currentIndex = (currentIndex + delta + items.length) % items.length;
-            render();
-          };
-
-          openButtons.forEach((btn, idx) => {
-            btn.addEventListener("click", () => {
-              const item = items[idx];
-              if (typeof window.lvTrackEvent === "function") {
-                window.lvTrackEvent("proposal_media_click", {
-                  project_slug: projectSlug,
-                  project_name: projectName,
-                  media_type: item?.type || "image",
-                  media_index: idx + 1,
-                });
-              }
-              open(idx);
-            });
-          });
-
-          closeButtons.forEach((btn) => btn.addEventListener("click", close));
-          prevBtn.addEventListener("click", () => move(-1));
-          nextBtn.addEventListener("click", () => move(1));
-          syncNavigation();
-
-          document.addEventListener("keydown", (event) => {
-            if (modal.classList.contains("hidden")) return;
-
-            // Focus trap
-            trapFocus(event);
-
-            if (event.key === "Escape") close();
-            if (event.key === "ArrowLeft") move(-1);
-            if (event.key === "ArrowRight") move(1);
-          });
-        })();
-      </script>
-    </>
-  )
-}
+<style>
+  :global(html:has([data-gallery-modal][open])) { overflow: hidden; }
+  dialog {
+    background: #08090df7;
+    color: white;
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    padding: max(.5rem, env(safe-area-inset-top)) .8rem max(.5rem, env(safe-area-inset-bottom));
+    touch-action: pan-y pinch-zoom;
+  }
+  dialog[open] { display: flex; flex-direction: column; }
+  .toolbar, .media, .navigation { display: flex; align-items: center; justify-content: center; }
+  .toolbar { justify-content: space-between; font-size: .85rem; padding-left: .7rem; }
+  .media { min-height: 0; flex: 1; }
+  img, video { width: 100%; height: 100%; object-fit: contain; }
+  button { display: grid; place-items: center; width: 46px; height: 46px; background: #292b36; border-radius: 50%; }
+  button:hover { background: #424659; }
+  .navigation { gap: 1.5rem; padding-top: .5rem; }
+  @media (min-width: 52rem) {
+    .media { padding: 0 4rem 2rem; }
+    .navigation { position: absolute; inset: 50% 1rem auto; justify-content: space-between; pointer-events: none; }
+    .navigation button { pointer-events: auto; }
+  }
+</style>

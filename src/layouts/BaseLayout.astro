@@ -22,7 +22,7 @@ const pageUrl = Astro.url?.toString?.() ?? "";
 const canonical = canonicalUrl || pageUrl || "";
 const siteName = "LuminArte";
 const locale = "es_MX";
-const themeColor = "#1d1d1d";
+const themeColor = headerCompact ? "#0c0d12" : "#1d1d1d";
 const normalizedOgImage = (() => {
   if (!ogImage || typeof ogImage !== "string") return "";
   if (ogImage.startsWith("http")) return ogImage;
@@ -111,8 +111,8 @@ const normalizedPreconnectOrigins = Array.from(
     }
     {!editorTemplate && <Analytics />}
   </head>
-  <body class="min-w-80">
-    <Header compact={headerCompact} />
+  <body class:list={["min-w-80", { studio: headerCompact }]}>
+    <Header compact={headerCompact}><slot name="share" /></Header>
     <main class:list={["text-white w-full justify-center", mainClass || "mx-5 my-4"]}>
       <slot />
     </main>
