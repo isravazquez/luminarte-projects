@@ -1,13 +1,11 @@
 # Publicación del Worker de Projects
 
-## Workers Builds · activación pendiente de autorización
+## Workers Builds · integración con GitHub
 
-1. Antes de conectar, deshabilitar **Cloudflare manual validation** en GitHub Actions
-   sin borrarlo. Subir esta preparación a `refactor/cloudflare`. El dispatch anterior
-   exige CI de push y ya no corresponde al nuevo flujo.
-2. En **Workers & Pages → luminarte-projects → Settings → Builds → Connect**,
-   autorizar la aplicación de GitHub solo para `isravazquez/luminarte-projects`.
-   Usar el Worker existente y el token administrado de Builds. Configurar:
+1. GitHub está conectado al Worker `luminarte-projects`. Un push a `refactor/cloudflare`
+   inicia la compilación y, si pasa las verificaciones, el despliegue automático.
+   Consultar **Deployments → View build history** por SHA. No lanzar el workflow manual.
+2. Configuración de referencia en **Settings → Builds**:
 
    | Campo | Valor |
    | --- | --- |
