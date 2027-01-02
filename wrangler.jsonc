@@ -1,6 +1,10 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "luminarte-projects-local",
+  "name": "luminarte-projects",
+  "workers_dev": true,
+  "preview_urls": false,
+  "keep_vars": true,
+  "triggers": { "crons": ["0 9 * * *"] },
   "main": "./src/worker.ts",
   "compatibility_date": "2026-12-10",
   "compatibility_flags": ["nodejs_compat"],
@@ -12,17 +16,14 @@
   },
   "d1_databases": [{
     "binding": "DB",
-    "database_name": "luminarte-projects-local",
-    "database_id": "00000000-0000-4000-8000-000000000003",
+    "database_name": "luminarte-projects-db",
+    "database_id": "bdefdd6b-bce5-4d08-b49c-b429d783aec0",
     "remote": false,
     "migrations_dir": "migrations"
   }],
   "r2_buckets": [{
     "binding": "MEDIA_BUCKET",
-    "bucket_name": "luminarte-projects-local",
+    "bucket_name": "luminarte-projects-media",
     "remote": false
-  }],
-  "vars": {
-    "MEDIA_ORIGIN": "http://127.0.0.1:4319"
-  }
+  }]
 }

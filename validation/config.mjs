@@ -55,14 +55,14 @@ export function validationConfig(build, env, inventory) {
   const site = inventory.origin ?? origin;
   assert.deepEqual(inventory.bucket.cors, [corsFor(site)]);
   assert.ok(/^[\w-]+\.apps\.googleusercontent\.com$/.test(env.GOOGLE_CLIENT_ID));
-  assert.equal(build.name, "luminarte-projects-local");
+  assert.equal(build.name, worker);
   assert.equal(build.main, "entry.mjs");
   assert.equal(build.no_bundle, true);
   assert.deepEqual(build.rules, [{ type: "ESModule", globs: ["**/*.js", "**/*.mjs"] }]);
   assert.equal(build.compatibility_date, "2026-12-10");
   assert.deepEqual(build.compatibility_flags, ["nodejs_compat"]);
   assert.deepEqual(build.assets, { binding: "ASSETS", directory: "../client", run_worker_first: false });
-  assert.deepEqual(build.triggers, {});
+  assert.deepEqual(build.triggers, { crons: ["0 9 * * *"] });
   assert.equal(build.observability.redact_query_string, true);
   assert.deepEqual(build.d1_databases.map(db => db.binding), ["DB"]);
   assert.deepEqual(build.r2_buckets.map(bucket => bucket.binding), ["MEDIA_BUCKET"]);

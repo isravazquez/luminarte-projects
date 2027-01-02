@@ -1,8 +1,7 @@
 name: Cloudflare CI
 
 on:
-  push:
-    branches: [refactor/cloudflare, main]
+  workflow_dispatch:
   pull_request:
     branches: [main]
 
@@ -13,7 +12,6 @@ jobs:
   projects:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    if: github.event_name == 'push' || github.head_ref != 'refactor/cloudflare' || github.event.pull_request.head.repo.full_name != github.repository
     env:
       ASTRO_TELEMETRY_DISABLED: '1'
       WRANGLER_SEND_METRICS: 'false'
@@ -31,19 +29,14 @@ jobs:
           npm ci --no-audit --no-fund
           npm run sync:model-viewer
           git diff --exit-code --stat -- public/vendor
-      - name: Astro, TypeScript, production build and isolated editor
-        run: |
-          npm run check
-          npm run build
-          node_modules/.bin/astro build --root tests/editor
-      - name: Proposal contract
-        run: npm run test:content
+      - name: Workers Builds checks and production build
+        run: npm run build:worker
+      - name: Isolated editor
+        run: node_modules/.bin/astro build --root tests/editor
       - name: Offline deployment guards
         run: node --test tests/validation.test.mjs
       - name: Disposable D1 migrations, integrity, atomicity and concurrent edits
         run: npm run test:db
-      - name: Offline OIDC, users, sessions, panel SSR, editor conflicts, publishing and sharing
-        run: npm run test:auth
       - name: Local multipart, media validation, quarantine and interruption recovery
         run: npm run test:media
       - name: Synthetic uploads and editor recovery in Chrome

@@ -30,7 +30,8 @@ Para probar el build, usar `npm run build` y `npm run preview`. Ver [CI y public
 
 ## Configuración
 
-- `DB` y `MEDIA_ORIGIN` se configuran en `wrangler.jsonc`. La lectura pública no necesita credenciales de CMS.
+- `wrangler.jsonc` declara el Worker existente y sus bindings. D1 y R2 se simulan en desarrollo (`remote: false`).
+- Workers Builds: `npm run build:worker` verifica y compila; el despliegue usa `dist/server/wrangler.json`. [Conexión y migraciones](docs/CI_CD.md).
 - `PUBLIC_GA_MEASUREMENT_ID` es opcional (activa Google Analytics 4 si existe).
 - `PUBLIC_CLARITY_PROJECT_ID` es opcional (activa Microsoft Clarity si existe).
 

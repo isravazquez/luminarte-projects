@@ -1,66 +1,57 @@
 # Publicación del Worker de Projects
 
-El push a `refactor/cloudflare` ejecuta sólo CI. `cloudflare-deploy.yml` necesita
-`workflow_dispatch` en esa rama. Dejar `confirmation`
-vacío para verificar sin migrar ni desplegar. `VALIDATION_OPERATION` debe estar
-ausente. No publicar desde `main` durante la transición.
+## Workers Builds · activación pendiente de autorización
 
-El dispatch exige una ejecución de CI de push correcta para esa rama y SHA exactos.
-Las pruebas de escala quedan fuera de la integración diaria. El entorno `cloudflare-validation` está restringido
-a esa rama. El build no recibe credenciales. Sólo el último paso accede a ellas.
-La concurrencia se serializa sin cancelar una intervención en curso.
+1. Antes de conectar, deshabilitar **Cloudflare manual validation** en GitHub Actions
+   sin borrarlo. Subir esta preparación a `refactor/cloudflare`. El dispatch anterior
+   exige CI de push y ya no corresponde al nuevo flujo.
+2. En **Workers & Pages → luminarte-projects → Settings → Builds → Connect**,
+   autorizar la aplicación de GitHub solo para `isravazquez/luminarte-projects`.
+   Usar el Worker existente y el token administrado de Builds. Configurar:
 
-## Control previo sin escrituras
+   | Campo | Valor |
+   | --- | --- |
+   | Directorio raíz | `/` |
+   | Production branch | `refactor/cloudflare` |
+   | Preview Builds | Desactivado |
+   | Build | `npm run build:worker` |
+   | Deploy | `npx wrangler deploy --config dist/server/wrangler.json --message "git $WORKERS_CI_COMMIT_SHA"` |
 
-[intervention.mjs](../validation/intervention.mjs) coteja la punta, versión activa,
-`ASSETS`, `DB`, Google, origen, secretos presentes, esquema e inventario D1.
-El operador confirmó Standard, privacidad y [CORS](PHASE_7H_5.md). S3 sólo lista
-un máximo de una clave en el bucket autorizado y se
-prueba OPTIONS sin cargar archivos. El `dry-run` usa la configuración integrada.
-No demuestra todavía la escritura S3, el login real ni el consumo de Workers Free.
+   Node 24 por `.node-version`. Mantener la instalación automática con el lockfile.
+   No copiar secretos de ejecución a Builds. `keep_vars` conserva las variables
+   existentes y Wrangler conserva los secretos. El adaptador genera el paquete
+   desde `wrangler.jsonc`, incluidos los tres bindings y un único cron `0 9 * * *`.
+3. Comprobar el primer build de la rama: SHA y versión activa al 100 %, login,
+   redirección del panel anónimo, sesión, multimedia, bindings y cron. Si hace falta,
+   usar **Deployments → Rollback** a una versión compatible con el esquema vigente.
+   La reversión del código no revierte D1 ni R2.
+4. Tras comprobar la integración, retirar el workflow manual, su entorno
+   `cloudflare-validation`, sus copias de secretos y variables exclusivas, y revocar
+   únicamente el token dedicado a Actions. Conservar el token de Builds, los secretos
+   del Worker y las credenciales Google y S3 en uso. Al retirar los scripts antiguos
+   conservar las constantes, CORS y pruebas compartidas.
 
-Se conservan variables con `keep_vars`, secretos existentes con Wrangler y los
-bindings `ASSETS`, `DB` y `MEDIA_BUCKET` de forma explícita. El cliente y secreto
-Google y el callback `/api/auth/callback/google` mantienen el origen existente.
-No se vuelven a suministrar los secretos en actualizaciones del Worker.
+Cada push de producción verifica Astro, TypeScript, contrato público, paquete generado,
+autenticación, permisos y publicación con Miniflare y D1 desechable. Una sola compilación.
+GitHub Actions conserva las pruebas ampliadas en PR a `main`, sin credenciales ni
+despliegue. La ejecución manual de CI estará disponible cuando el workflow exista en
+la rama predeterminada. No hay espera entre CI de GitHub y Builds.
 
-## Publicación correctiva del Worker
+Para pasar a `main` tras autorización, integrar primero el código validado, verificar
+la configuración en esa rama y cambiar **Production branch** en Cloudflare. Mantener
+Preview Builds desactivado. No es necesario crear un nuevo Worker.
 
-`0006` ya está aplicada. Antes de publicar esta versión, con autorización independiente:
+## D1 y R2
 
-1. Confirmar inventario y pausar escrituras. Aplicar únicamente `0007_media_lifecycle.sql`
-   mediante migraciones D1, conservando las diez entradas previas. Esta migración retira
-   versiones históricas, conserva publicación y borrador e inicia la cuarentena de originales
-   desvinculados. Verificar las once entradas, esquema, integridad y referencias.
-2. Revisar las reglas existentes de R2 e incorporar la regla de [provisionales](../validation/r2-lifecycle.json)
-   sin sustituir otras reglas. Solo `pending/`: objetos y multipart incompletos a partir
-   de 48 horas. Nunca expirar `projects/`. La aplicación no puede aplicar esta regla.
-3. Ejecutar el preflight y publicar con confirmación. Verificar un único cron diario
-   a las 09:00 UTC en el Worker existente. La ejecución procesa hasta 36 claves por turno
-   para respetar los límites de Workers Free. El borrado ocurre en un turno posterior
-   al vencimiento (siete días para originales sin referencias, 48 h para cargas abandonadas).
-   El enlace queda reservado e inactivo desde la eliminación del proyecto.
+`0007_media_lifecycle.sql` ya está aplicada. El build no ejecuta migraciones remotas.
+Para otro cambio: generar y revisar SQL, actualizar `validation/upgrade.mjs`, probar
+`npm run test:db` y coordinar una operación independiente con autorización, destino
+verificado, bookmark previo y comprobación de integridad y referencias. Aplicar cambios
+compatibles **antes** del push que los requiere; separar retiradas incompatibles.
+`npm run db:migrate` sigue usando `--local`. Al cambiar el identificador local, Wrangler
+puede abrir una simulación vacía; no afecta a la D1 remota.
 
-Para futuras migraciones: `npm run db:generate`, revisar el SQL y conservar triggers,
-vistas y referencias en reconstrucciones; añadir el nombre en `validation/upgrade.mjs`
-y comprobar `npm run test:db`. D1 aplica los archivos SQL, no los snapshots de Drizzle.
-
-Acceso exclusivamente con Google, invitación individual y sujeto activo en
-D1. Conservar `BETTER_AUTH_SECRET`. La versión de reversión debe admitir
-el acceso sin la clave experimental.
-
-La [migración inicial](PHASE_7H_4.md) ya terminó. El workflow actual no puede
-importar SQL. El titular autoriza una ejecución nueva, sin reintentos, con
-`confirmation=deploy:<SHA completo aprobado>:<SHA-256 del UUID de versión activa>`.
-Se cotejan punta y versión antes de publicar. Después se verifican cambio
-de versión, bindings, acceso privado y retirada de los enlaces experimentales.
-Si falla el cambio, comprobar la versión activa antes de revertir el Worker.
-La base sigue en el esquema integrado.
-
-Para la futura integración con `main`, revisar la versión registrada del workflow
-manual en esa rama, completar la integración y verificar su CI de push. Solo entonces
-ajustar la restricción del entorno y la variable de repositorio `PROJECTS_RELEASE_BRANCH`
-a `main`. Mientras esté ausente, la única rama de publicación es `refactor/cloudflare`.
+Las reglas del bucket privado, incluido `pending/` a 48 h, no forman parte del build.
 
 ## Corte a `projects.luminarte.mx` (requiere autorización)
 
@@ -77,9 +68,8 @@ a `main`. Mientras esté ausente, la única rama de publicación es `refactor/cl
    al Worker existente. No admite un CNAME simultáneo. Esperar DNS y TLS
    válidos, sin caché forzada en rutas dinámicas.
 4. En el Worker, cambiar solo `AUTH_ORIGIN` a `https://projects.luminarte.mx`
-   y guardar/desplegar. El preflight lee ese binding, solo admite los dos
-   orígenes previstos y verifica OPTIONS para el activo. El próximo despliegue
-   en el dominio definitivo mantiene `workers_dev: false`.
+   y guardar/desplegar. Verificar OPTIONS para el origen activo. Coordinar el cambio
+   a `workers_dev: false` en Wrangler y en la prueba del paquete antes del próximo push.
 5. Validar Google, sesión, panel y cierre en el nuevo origen. Comprobar el
    preflight, desactivar `workers.dev` y quitar su callback y origen CORS.
    Solo entonces evaluar la retirada separada de Vercel y Strapi.

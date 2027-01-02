@@ -14,6 +14,7 @@
     "demo:editor": "cd tests/editor && astro build && astro preview --host 127.0.0.1 --port 4330",
     "check": "wrangler types && astro check && tsc --noEmit",
     "build": "astro build",
+    "build:worker": "npm run check && npm run test:content && npm run build && node --test tests/worker-config.test.mjs && npm run test:auth",
     "preview": "wrangler dev --local --ip 127.0.0.1 --port 8787",
     "astro": "astro",
     "fixtures": "node tests/fixtures/baseline/server.mjs",

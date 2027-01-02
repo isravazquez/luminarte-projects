@@ -92,7 +92,7 @@ test("dominio definitivo: conservar solo el origen activo y su CORS", () => {
 });
 
 test("D1 y R2: excluir terceros, destinos ambiguos y políticas abiertas", () => {
-  for (const id of [undefined, inventory.databases[1].uuid, build.d1_databases[0].database_id]) {
+  for (const id of [undefined, inventory.databases[1].uuid, "00000000-0000-4000-8000-000000000003"]) {
     assert.throws(() => validationConfig(build, { ...env, D1_DATABASE_ID: id }, inventory));
   }
   for (const mismatch of [{ databases: [...inventory.databases, inventory.databases[0]] },
